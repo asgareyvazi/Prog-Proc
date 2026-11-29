@@ -34,27 +34,257 @@ from ..database.models import DdrDisposition, DocumentVersion
 #: that field; anything else is UNRESOLVED (never converted). Patterns are
 #: deliberately conservative: an absent or ambiguous match yields UNRESOLVED/missing.
 FIELD_CONTRACTS: dict[str, dict[str, Any]] = {
+    # --- Report identity -------------------------------------------------------
     "report_number": {
+        "family": "report_identity",
+        "label": "Report number",
         "pattern": re.compile(r"Report\s*(?:No\.?|Number)[:\s]+([A-Z0-9][A-Z0-9\-]*)", re.I),
         "unit": None,
     },
     "well": {
+        "family": "report_identity",
+        "label": "Well",
         "pattern": re.compile(r"Well[:\s]+([A-Z0-9][A-Za-z0-9\-]*)", re.I),
         "unit": None,
     },
+    "field_project": {
+        "family": "report_identity",
+        "label": "Field / project",
+        "pattern": re.compile(
+            r"(?:Field|Project)[:\s]+([A-Z0-9][A-Za-z0-9\- ]*?)(?:[\n,;.]|$)", re.I
+        ),
+        "unit": None,
+    },
     "report_date": {
+        "family": "report_identity",
+        "label": "Report date",
         "pattern": re.compile(r"(?:Date|Report\s+Date)[:\s]+(\d{4}-\d{2}-\d{2})", re.I),
         "unit": None,
     },
+    "report_period": {
+        "family": "report_identity",
+        "label": "Report period",
+        "pattern": re.compile(r"(?:Period|For\s+the\s+period)[:\s]+([^\n,;]+)", re.I),
+        "unit": None,
+    },
+    "contractor": {
+        "family": "report_identity",
+        "label": "Contractor",
+        "pattern": re.compile(r"Contractor[:\s]+([A-Z0-9][A-Za-z0-9\- ]*?)(?:[\n,;.]|$)", re.I),
+        "unit": None,
+    },
+    # --- Depth and progress ----------------------------------------------------
     "depth_from_m": {
+        "family": "depth_progress",
+        "label": "Start depth",
         "pattern": re.compile(
             r"(?:Depth\s+From|from)\s*:?\s*([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?", re.I
         ),
         "unit": "m",
     },
     "depth_to_m": {
+        "family": "depth_progress",
+        "label": "End depth",
         "pattern": re.compile(
             r"(?:Depth\s+To|to)\s*:?\s*([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?", re.I
+        ),
+        "unit": "m",
+    },
+    "hole_section": {
+        "family": "depth_progress",
+        "label": "Hole section",
+        "pattern": re.compile(
+            r"(?:Hole\s+Section|Section)[:\s]+([0-9]+(?:\.[0-9]+)?\s*[A-Za-z\"]+)", re.I
+        ),
+        "unit": None,
+    },
+    "progress_narrative": {
+        "family": "depth_progress",
+        "label": "Progress narrative",
+        "pattern": re.compile(r"(?:Progress|Summary|Remarks)[:\s]+([^\n]+)", re.I),
+        "unit": None,
+    },
+    # --- Operation timeline ----------------------------------------------------
+    "activity_code": {
+        "family": "operation_timeline",
+        "label": "Activity code",
+        "pattern": re.compile(r"(?:Activity|Code)[:\s]+([A-Z]{2,4}[0-9]*)", re.I),
+        "unit": None,
+    },
+    "activity_description": {
+        "family": "operation_timeline",
+        "label": "Activity description",
+        "pattern": re.compile(r"(?:Activity|Description)[:\s]+([A-Za-z][^\n,;]{3,80})", re.I),
+        "unit": None,
+    },
+    "activity_start": {
+        "family": "operation_timeline",
+        "label": "Activity start",
+        "pattern": re.compile(r"(?:Start|From)\s*(?:time)?[:\s]+(\d{1,2}:\d{2})", re.I),
+        "unit": None,
+    },
+    "activity_end": {
+        "family": "operation_timeline",
+        "label": "Activity end",
+        "pattern": re.compile(r"(?:End|To)\s*(?:time)?[:\s]+(\d{1,2}:\d{2})", re.I),
+        "unit": None,
+    },
+    "duration_h": {
+        "family": "operation_timeline",
+        "label": "Duration",
+        "pattern": re.compile(
+            r"(?:Duration|Elapsed)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?", re.I
+        ),
+        "unit": "h",
+    },
+    # --- Drilling parameters (unit required, never converted) ------------------
+    "wob": {
+        "family": "drilling_parameters",
+        "label": "Weight on bit",
+        "pattern": re.compile(
+            r"(?:WOB|Weight\s+on\s+bit)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?", re.I
+        ),
+        "units": {"t", "tf", "kn", "klbf"},
+    },
+    "rpm": {
+        "family": "drilling_parameters",
+        "label": "Rotary speed",
+        "pattern": re.compile(
+            r"(?:RPM|Rotary\s+speed)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z/]+))?", re.I
+        ),
+        "units": {"rpm"},
+    },
+    "torque": {
+        "family": "drilling_parameters",
+        "label": "Torque",
+        "pattern": re.compile(r"Torque[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?", re.I),
+        "units": {"knm", "klbf-ft", "ft-lbf"},
+    },
+    "flow_rate": {
+        "family": "drilling_parameters",
+        "label": "Flow rate",
+        "pattern": re.compile(
+            r"(?:Flow\s*(?:rate)?|SPM\s*flow)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z/]+))?", re.I
+        ),
+        "units": {"l/s", "l/min", "gpm", "m3/h"},
+    },
+    "standpipe_pressure": {
+        "family": "drilling_parameters",
+        "label": "Standpipe pressure",
+        "pattern": re.compile(
+            r"(?:SPP|Standpipe\s+pressure)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?", re.I
+        ),
+        "units": {"psi", "bar", "mpa", "kpa"},
+    },
+    "rop": {
+        "family": "drilling_parameters",
+        "label": "Rate of penetration",
+        "pattern": re.compile(
+            r"(?:ROP|Rate\s+of\s+penetration)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z/]+))?", re.I
+        ),
+        "units": {"m/h", "m/min", "ft/h"},
+    },
+    "ecd": {
+        "family": "drilling_parameters",
+        "label": "Equivalent circulating density",
+        "pattern": re.compile(
+            r"(?:ECD|Equivalent\s+circulating\s+density)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z/]+))?",
+            re.I,
+        ),
+        "units": {"sg", "ppg", "kg/m3", "g/cm3"},
+    },
+    "mud_weight": {
+        "family": "drilling_fluid",
+        "label": "Mud weight",
+        "pattern": re.compile(
+            r"(?:Mud\s*(?:weight|density)|MW)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z/]+))?", re.I
+        ),
+        "units": {"sg", "ppg", "kg/m3", "g/cm3"},
+    },
+    "mud_viscosity": {
+        "family": "drilling_fluid",
+        "label": "Mud viscosity",
+        "pattern": re.compile(
+            r"(?:Viscosity|PV|Marsh)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?", re.I
+        ),
+        "units": {"s", "cp", "s/qt"},
+    },
+    # --- Equipment and assemblies ----------------------------------------------
+    "bha_id": {
+        "family": "equipment",
+        "label": "BHA identifier",
+        "pattern": re.compile(r"(?:BHA\s*(?:No|ID|#)|BHA)[:\s#]+([A-Z0-9][A-Za-z0-9\-]*)", re.I),
+        "unit": None,
+    },
+    "bit_number": {
+        "family": "equipment",
+        "label": "Bit number",
+        "pattern": re.compile(r"(?:Bit\s*(?:No|Number|#))[:\s#]+([0-9]+)", re.I),
+        "unit": None,
+    },
+    "bit_type": {
+        "family": "equipment",
+        "label": "Bit type",
+        "pattern": re.compile(r"Bit\s+type[:\s]+([A-Z0-9][A-Za-z0-9\- ]*?)(?:[\n,;.]|$)", re.I),
+        "unit": None,
+    },
+    # --- Casing / cementing / tubular ------------------------------------------
+    "casing_string": {
+        "family": "casing_cement",
+        "label": "Casing string",
+        "pattern": re.compile(
+            r"(?:Casing|Liner)\s*(?:string)?[:\s]+([0-9]+(?:\.[0-9]+)?\s*[A-Za-z\"]+)", re.I
+        ),
+        "unit": None,
+    },
+    "setting_depth_m": {
+        "family": "casing_cement",
+        "label": "Setting depth",
+        "pattern": re.compile(
+            r"(?:Setting\s+depth|CSG\s+seat)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?", re.I
+        ),
+        "unit": "m",
+    },
+    # --- NPT and events ---------------------------------------------------------
+    "npt_start": {
+        "family": "npt_events",
+        "label": "NPT start",
+        "pattern": re.compile(r"NPT\s*(?:start|from)[:\s]+(\d{1,2}:\d{2})", re.I),
+        "unit": None,
+    },
+    "npt_end": {
+        "family": "npt_events",
+        "label": "NPT end",
+        "pattern": re.compile(r"NPT\s*(?:end|to)[:\s]+(\d{1,2}:\d{2})", re.I),
+        "unit": None,
+    },
+    "npt_duration_h": {
+        "family": "npt_events",
+        "label": "NPT duration",
+        "pattern": re.compile(
+            r"NPT\s*(?:duration|downtime)[:\s]+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?", re.I
+        ),
+        "unit": "h",
+    },
+    "npt_cause": {
+        "family": "npt_events",
+        "label": "Reported NPT cause",
+        "pattern": re.compile(r"(?:Cause|Reason)[:\s]+([A-Za-z][^\n,;]{3,80})", re.I),
+        "unit": None,
+    },
+    # --- Safety and geology ------------------------------------------------------
+    "hse_observation": {
+        "family": "safety_geology",
+        "label": "HSE observation",
+        "pattern": re.compile(r"(?:HSE|Safety)[:\s]+([A-Za-z][^\n,;]{3,100})", re.I),
+        "unit": None,
+    },
+    "formation_top": {
+        "family": "safety_geology",
+        "label": "Formation top",
+        "pattern": re.compile(
+            r"(?:Formation|Top)[:\s]+([A-Za-z][A-Za-z0-9\- ]*?)(?:\s+([0-9]+(?:\.[0-9]+)?)(?:\s*([A-Za-z]+))?)?(?:\n|,|;)",
+            re.I,
         ),
         "unit": "m",
     },
@@ -116,19 +346,33 @@ def build_ddr_candidates(version: DocumentVersion, extraction_text: str) -> list
     candidates: list[DdrCandidate] = []
     for field_name, contract in FIELD_CONTRACTS.items():
         pattern: re.Pattern[str] = contract["pattern"]
-        expected_unit = contract["unit"]
+        # H2: the unit contract is either a single accepted unit ("unit") or an
+        # explicit accepted set ("units"); dimensional fields never convert.
+        expected_unit = contract.get("unit")
+        accepted_units = contract.get("units")
+        dimensional = expected_unit is not None or accepted_units is not None
         matches = list(pattern.finditer(extraction_text))
         if not matches:
             continue  # absent field: stays missing
-        if expected_unit is None:
+        if not dimensional:
             values = [(m.group(1).strip(), "") for m in matches]
         else:
             values = []
             for m in matches:
-                unit = (m.group(2) or "").strip().lower()
+                # the unit is the LAST capture group of the pattern, if any
+                unit = (m.group(m.re.groups) or "").strip().lower()
                 if unit in _NON_UNITS:
                     unit = ""  # "to" is a range separator, not a unit
+                # a foreign unit is kept verbatim -> UNRESOLVED below, never converted
                 values.append((m.group(1).strip(), unit))
+
+        def _unit_ok(unit: str, expected_unit=expected_unit, accepted_units=accepted_units) -> bool:
+            if not unit:
+                return False  # dimensional field without explicit unit -> UNRESOLVED
+            if expected_unit is not None:
+                return unit == expected_unit.lower()
+            return accepted_units is not None and unit in accepted_units
+
         distinct = {v for v, _ in values}
         first_value, first_unit = values[0]
         first_match = matches[0]
@@ -148,11 +392,11 @@ def build_ddr_candidates(version: DocumentVersion, extraction_text: str) -> list
                     note="ambiguous: multiple distinct values in source",
                 )
             )
-        elif expected_unit is not None and first_unit != expected_unit:
+        elif dimensional and not _unit_ok(first_unit):
             reason = (
                 "unit is not explicit in the source"
                 if not first_unit
-                else f"unit {first_unit!r} is not the contract unit {expected_unit!r}; refusing to convert"
+                else f"unit {first_unit!r} is not an accepted contract unit; refusing to convert"
             )
             candidates.append(
                 DdrCandidate(
