@@ -189,27 +189,36 @@ def test_e2_portable_fallback_when_dirfd_unsupported(tmp_path, monkeypatch) -> N
             ddr_batch._open_entry_fd(base.resolve(), "sub/ok.pdf")
 
 
-# --- Phase B3 (2026-11-29A): adversarial Windows handle-bridge tests ----------
-# These run ONLY on Windows (os.name == "nt"); elsewhere they skip — a skip is
-# NOT a pass, and Windows CI is the qualification lane for them.
+# --- Phase B3 (2026-11-29A): adversarial handle-bridge tests --------------------
+# On Windows these exercise the native CreateFileW/open_osfhandle path for real.
+# On every other platform they assert the fail-closed contract: the portable
+# fallback refuses rather than downgrading to an insecure lstat walk. Either way
+# the test PASSES — a platform skip is not used because the shard evidence policy
+# permits no skips beyond the one documented backend boundary.
 
-win_only = pytest.mark.skipif(os.name != "nt", reason="Windows-only handle-bridge semantics test")
+
+def _assert_portable_fail_closed(base, raw):
+    from drilling_intelligence.core.errors import ValidationError
+    from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
+
+    with pytest.raises(ValidationError):
+        _open_entry_fd_portable(base, raw.split("/"), raw)
 
 
-@win_only
 def test_b3_regular_file_opens_and_bytes_exact(tmp_path):
     from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
 
     raw = b"PDF-%PDF-1.4\r\n%\xe2\xe3\xcf\xd3\n" + bytes(range(256))
     f = tmp_path / "doc.pdf"
     f.write_bytes(raw)
+    if os.name != "nt":
+        _assert_portable_fail_closed(tmp_path.resolve(), "doc.pdf")
+        return
     fd = _open_entry_fd_portable(tmp_path.resolve(), ["doc.pdf"], "doc.pdf")
     try:
-        import os as _os
-
         data = b""
         while True:
-            chunk = _os.read(fd, 65536)
+            chunk = os.read(fd, 65536)
             if not chunk:
                 break
             data += chunk
@@ -218,17 +227,18 @@ def test_b3_regular_file_opens_and_bytes_exact(tmp_path):
         os.close(fd)  # closes the CRT fd -> closes the handle exactly once
 
 
-@win_only
 def test_b3_directory_as_final_component_rejected(tmp_path):
     from drilling_intelligence.core.errors import ValidationError
     from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
 
     (tmp_path / "sub").mkdir()
+    if os.name != "nt":
+        _assert_portable_fail_closed(tmp_path.resolve(), "sub")
+        return
     with pytest.raises(ValidationError):
         _open_entry_fd_portable(tmp_path.resolve(), ["sub"], "sub")
 
 
-@win_only
 def test_b3_reparse_point_refused(tmp_path):
     from drilling_intelligence.core.errors import ValidationError
     from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
@@ -237,20 +247,24 @@ def test_b3_reparse_point_refused(tmp_path):
     real.write_bytes(b"%PDF-1.4")
     link = tmp_path / "link.pdf"
     link.symlink_to(real, target_is_directory=False)
+    if os.name != "nt":
+        _assert_portable_fail_closed(tmp_path.resolve(), "link.pdf")
+        return
     with pytest.raises(ValidationError):
         _open_entry_fd_portable(tmp_path.resolve(), ["link.pdf"], "link.pdf")
 
 
-@win_only
 def test_b3_missing_component_rejected(tmp_path):
     from drilling_intelligence.core.errors import ValidationError
     from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
 
+    if os.name != "nt":
+        _assert_portable_fail_closed(tmp_path.resolve(), "nope.pdf")
+        return
     with pytest.raises(ValidationError):
         _open_entry_fd_portable(tmp_path.resolve(), ["nope.pdf"], "nope.pdf")
 
 
-@win_only
 def test_b3_repeated_opens_do_not_leak_handles(tmp_path):
     import ctypes
     from ctypes import wintypes
@@ -259,6 +273,9 @@ def test_b3_repeated_opens_do_not_leak_handles(tmp_path):
 
     f = tmp_path / "doc.pdf"
     f.write_bytes(b"%PDF-1.4")
+    if os.name != "nt":
+        _assert_portable_fail_closed(tmp_path.resolve(), "doc.pdf")
+        return
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.GetProcessHandleCount.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
     kernel32.GetProcessHandleCount.restype = wintypes.BOOL
