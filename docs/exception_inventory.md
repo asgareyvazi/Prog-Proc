@@ -140,7 +140,7 @@ to be found by somebody else.
 | `tools/coverage_report.py` | 348 | `Exception` | suppressed | noqa marker |
 | `tools/coverage_report.py` | 446 | `Exception` | suppressed | noqa marker |
 | `tools/pytest_shard.py` | 87 | `Exception` | reported | a digest must never crash collection |
-| `tools/pytest_totals.py` | 223 | `Exception` | suppressed | any import probe failure means not available |
+| `tools/pytest_totals.py` | 226 | `Exception` | suppressed | any import probe failure means not available |
 | `tools/qt_coverage_gate.py` | 618 | `Exception` | reported | any parsing error is a validation error |
 | `tools/qt_coverage_gate.py` | 794 | `Exception` | suppressed | noqa marker |
 | `tools/qt_coverage_gate.py` | 675 | `Exception` | reported | noqa marker |
