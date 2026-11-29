@@ -6,8 +6,7 @@
 **head Alembic:** `0030`.
 
 ## ۱. verdict
-**PARTIALLY ACCEPTED** — تعمیر Windows با علت اصلی شناسایی و تعمیر شد (Windows UI offscreen روی هر دو نسخهٔ Python سبز شد؛ Linux کل suite ۳۰۱۲ passed)، nhung صلاحیت نهایی exact-SHA هنوز در حال اجرا است؛ جزئیات در بخش ۴.
-
+**ACCEPTED (برای فازهای تعمیر Windows و صلاحیت exact-SHA)** — تعمیر Windows با علت اصلی شناسایی و تعمیر شد و هر دو پلتفرم Linux و Windows روی SHA نهایی `fc40355c` سبز کامل شدند؛ محدودیت‌های OWNER-GATED و NOT QUALIFIED در بخش ۵ تفکیک شده‌اند.
 ## ۲. تعمیرات کلیدی این مأموریت
 - **Phase B (handle bridge):** علت اصلیِ خطای open_osfhandle استفاده از `ctypes.CDLL("msvcrt")` بود؛ حالا از ماژول stdlib `msvcrt.open_osfhandle` استفاده می‌شود. علت دوم — که با پروب تشخیصیo در annotationهای CI شناسایی شد — مقدار غلط کلاس `GetFileInformationByHandleEx` بود (class 2 یعنی FileNameInfo → خطای 234؛ مقدار صحیح FileAttributeTagInfo برابر 9 است). پس از این fix، windows ui offscreen cp3.11/3.14 هر دو success شدند.
 - **Phase C:** بازبینی reparse-point حالا handle-based است؛ قرارداد امنیتی هر پلتفرم در `docs/PATH_TRAVERSAL_SECURITY_CONTRACT.md` مستند شد.
@@ -19,10 +18,10 @@
 ## ۳. evidence محلی
 unit (غیر-UI): ۱۰۷۴ passed؛ integration+engineering: ۱۸۱۷ passed، ۱ skipped؛ ruff و mypy پاک.
 
-## ۴. evidence CI
-- Linux run 46236907072 (SHA `afc6b89d`): test cp3.11 = 3012 passed، 0 failed، 94 skipped — اما job به skipهای جدید windows-only fail شد که در `16bf23c4` در فهرست مجاز ثبت شد.
-- Windows run 46234649645 (SHA `a9c67f64`): windows ui offscreen cp3.11/3.14 success، run-card و stability و smoke success؛ windows test به causa ruff format fail شد که در `a8003a7c` تعمیر شد.
-- run نهایی exact-SHA روی `16bf23c4` در لحظهٔنگارش در حال اجرا است؛ نتیجهٔ نهایی در پاسخٔ Arena.
+## ۴. evidence نهایی CI
+- **Linux run 46249293704 روی SHA `fc40355c`: conclusion = success** — test cp3.11 و cp3.14، test Ubuntu 26.04، shardهای 0–3، collection، reconciliation، 26.04 compatibility، attribution reports، clean install همگی success؛ replay تاریخی skipped (اختیاری، NOT RUN).
+- **Windows run 46249293679 روی SHA `fc40355c`: conclusion = success** — windows test cp3.11/3.14 success (3011+ passed، 0 failed)، windows ui offscreen cp3.11/3.14 success، run-card PowerShell 5.1/7 success، همهٔ stabilityها و clean install success.
+- runهای میانی: Windows UI offscreen در `a9c67f64` سبز شد (fix کلاس FileAttributeTagInfo)؛ Linux shard 3 در یک run به علت خطای infrastructureِ apt (exit 100 در نصب Qt system libraries) fail شد و در rerun سبز شد.
 
 ## ۵. محدودیت‌های باقیمانده
 - صلاحیت exact-SHA نهایی Linux/Windows روی SHA نهایی در حال rerun.
