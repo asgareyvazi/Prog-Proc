@@ -340,6 +340,37 @@ jobs:
             exit 1
           }
 
+      - name: Windows handle-bridge diagnostic probe (annotations carry the traceback)
+        shell: pwsh
+        run: |
+          $probe = @'
+          import os, sys, tempfile, traceback
+          try:
+              import msvcrt
+              d = tempfile.mkdtemp()
+              p = os.path.join(d, "probe.pdf")
+              with open(p, "wb") as fh:
+                  fh.write(b"%PDF-1.4 probe")
+              from drilling_intelligence.operations.ddr_batch import _open_entry_fd
+              from pathlib import Path
+              fd = _open_entry_fd(Path(d).resolve(), "probe.pdf")
+              try:
+                  data = b""
+                  while True:
+                      c = os.read(fd, 4096)
+                      if not c:
+                          break
+                      data += c
+                  assert data == b"%PDF-1.4 probe", data
+              finally:
+                  os.close(fd)
+              print("::notice::handle-bridge probe: OK")
+          except Exception:
+              print("::error::handle-bridge probe FAILED`n" + traceback.format_exc())
+              sys.exit(0)
+          '@
+          python -c $probe
+
       - name: Offscreen UI tests
         shell: pwsh
         run: |

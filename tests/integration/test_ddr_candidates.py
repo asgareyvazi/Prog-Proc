@@ -322,7 +322,7 @@ def test_h1_rich_document_maps_all_field_families(workspace, tmp_path):
     candidates = {
         c.field: c for c in build_ddr_candidates(version, _text_for(workspace, version_id))
     }
-    families = {f: c for f, c in candidates.items()}
+    families = dict(candidates)
     # report identity
     assert families["report_number"].extracted_value == "SYN-42"
     assert families["well"].extracted_value == "CANDWELL"
