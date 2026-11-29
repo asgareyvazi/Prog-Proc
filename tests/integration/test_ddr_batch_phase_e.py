@@ -193,7 +193,7 @@ def test_e2_portable_fallback_when_dirfd_unsupported(tmp_path, monkeypatch) -> N
 # These run ONLY on Windows (os.name == "nt"); elsewhere they skip — a skip is
 # NOT a pass, and Windows CI is the qualification lane for them.
 
-win_only = pytest.mark.skipif(os.name != "nt", reason="Windows handle bridge semantics")
+win_only = pytest.mark.skipif(os.name != "nt", reason="Windows-only handle-bridge semantics test")
 
 
 @win_only

@@ -42,6 +42,9 @@ _PLATFORM_SKIP_REASONS = (
     "this platform does not support symlinks",
     "this platform will not move an open database file",
     "Windows process handle count is not a file-descriptor leak measurement",
+    # Windows-only handle-bridge semantics: these tests exercise the native
+    # CreateFileW/open_osfhandle path and can only execute on Windows.
+    "Windows-only handle-bridge semantics test",
 )
 _UNQUALIFIED_BACKEND_SKIP = (
     "tests.integration.test_phase1_finalization",
