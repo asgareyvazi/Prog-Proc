@@ -6,7 +6,7 @@
 **head Alembic:** `0030`.
 
 ## ۱. verdict
-**PARTIALLY ACCEPTED** — تعمیر Windows با causa اصلی identificato و repair شد (Windows UI offscreen روی هر دو نسخهٔ Python سبز شد؛ Linux کل suite ۳۰۱۲ passed)، nhưng صلاحیت نهایی exact-SHA هنوز در حال اجرا است؛ جزئیات در بخش ۴.
+**PARTIALLY ACCEPTED** — تعمیر Windows با causa اصلی identificato و repair شد (Windows UI offscreen روی هر دو نسخهٔ Python سبز شد؛ Linux کل suite ۳۰۱۲ passed)، nhung صلاحیت نهایی exact-SHA هنوز در حال اجرا است؛ جزئیات در بخش ۴.
 
 ## ۲. تعمیرات کلیدی این مأموریت
 - **Phase B (handle bridge):** causa اصلیِ خطای open_osfhandle استفاده از `ctypes.CDLL("msvcrt")` بود؛ حالا از ماژول stdlib `msvcrt.open_osfhandle` استفاده می‌شود. causa دوم — که با probe تشخیصیo در annotationهای CI identified شد — مقدار غلط کلاس `GetFileInformationByHandleEx` بود (class 2 یعنی FileNameInfo → خطای 234؛ مقدار صحیح FileAttributeTagInfo برابر 9 است). پس از این fix، windows ui offscreen cp3.11/3.14 هر دو success شدند.
