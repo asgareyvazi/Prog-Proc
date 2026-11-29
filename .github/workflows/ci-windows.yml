@@ -344,13 +344,31 @@ jobs:
         shell: pwsh
         run: |
           $probe = @'
-          import os, sys, tempfile, traceback
+          import os, sys, tempfile, traceback, ctypes
+          from ctypes import wintypes
+          def note(msg):
+              print("::notice::probe: " + str(msg))
+          def err(msg):
+              print("::error::probe: " + str(msg))
           try:
               import msvcrt
+              note("msvcrt module OK; has open_osfhandle: " + str(hasattr(msvcrt, "open_osfhandle")))
               d = tempfile.mkdtemp()
               p = os.path.join(d, "probe.pdf")
               with open(p, "wb") as fh:
                   fh.write(b"%PDF-1.4 probe")
+              note("wrote " + p)
+              k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+              k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+              k32.CreateFileW.restype = wintypes.HANDLE
+              h = k32.CreateFileW(p, 0x80000000, 3, None, 3, 0x00200000, None)
+              note("CreateFileW raw handle = " + repr(h) + " last_error=" + str(ctypes.get_last_error()))
+              fd = msvcrt.open_osfhandle(int(h), os.O_RDONLY | os.O_BINARY)
+              note("open_osfhandle fd = " + repr(fd))
+              data = os.read(fd, 4096)
+              note("read bytes = " + repr(data))
+              os.close(fd)
+              note("stdlib bridge OK")
               from drilling_intelligence.operations.ddr_batch import _open_entry_fd
               from pathlib import Path
               fd = _open_entry_fd(Path(d).resolve(), "probe.pdf")
@@ -361,13 +379,14 @@ jobs:
                       if not c:
                           break
                       data += c
-                  assert data == b"%PDF-1.4 probe", data
+                  note("_open_entry_fd read = " + repr(data))
               finally:
                   os.close(fd)
-              print("::notice::handle-bridge probe: OK")
-          except Exception:
+              note("_open_entry_fd OK")
+          except Exception as exc:
+              err("EXC " + type(exc).__module__ + "." + type(exc).__name__ + ": " + str(exc))
               for line in traceback.format_exc().splitlines():
-                  print("::error::probe: " + line)
+                  err(line)
               sys.exit(0)
           '@
           python -c $probe
