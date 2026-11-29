@@ -129,3 +129,42 @@ def test_phase_i_symlink_source_refused(tmp_path):
     link.symlink_to(real)
     with pytest.raises(ValidationError):
         read_survey_file_bytes(link)
+
+
+# --- Phase D2 (2026-11-29A): cross-platform byte-exactness matrix -------------
+# Every case writes EXACT bytes, reads back through read_survey_file_bytes, and
+# requires the SHA-256 to be over the original bytes — on Windows this catches
+# text-mode CRLF translation (O_BINARY regression), on POSIX it guards against
+# any future normalization.
+
+D2_CASES = {
+    "lf": b"MD,Incl,Az\n1,2,3\n",
+    "crlf": b"MD,Incl,Az\r\n1,2,3\r\n",
+    "utf8_bom": b"\xef\xbb\xbfMD,Incl,Az\n1,2,3\n",
+    "persian": "MD,Incl,Az\n۱,۲,۳\nگزارشSurvey\n".encode(),
+    "mixed_persian_english": "Well WELL-۱, progress ۱۲ متر\n".encode() + b"MD,Incl\n1,2\r\n",
+    "empty": b"",
+    "trailing_newlines": b"MD\n1\n\n\n\r\n\r\n",
+    "non_ascii_header": "عمق,شیب,آزیموت\n1,2,3\n".encode(),
+    "invalid_utf8": b"MD,Incl\n\xff\xfe,2\n",
+    "no_trailing_newline": b"MD,Incl,Az\n1,2,3",
+}
+
+
+@pytest.mark.parametrize("case", sorted(D2_CASES))
+def test_d2_original_byte_sha_matrix(tmp_path, case):
+    raw = D2_CASES[case]
+    p = tmp_path / f"{case}.csv"
+    p.write_bytes(raw)
+    data, sha = read_survey_file_bytes(p)
+    assert data == raw
+    assert sha == hashlib.sha256(raw).hexdigest()
+
+
+def test_d2_one_byte_over_limit_refused(tmp_path):
+    from drilling_intelligence.operations.survey_import import MAX_CSV_BYTES
+
+    p = tmp_path / "over.csv"
+    p.write_bytes(b"a" * (MAX_CSV_BYTES + 1))
+    with pytest.raises(ValidationError, match="byte limit"):
+        read_survey_file_bytes(p)

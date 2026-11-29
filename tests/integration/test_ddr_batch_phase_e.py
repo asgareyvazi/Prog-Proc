@@ -187,3 +187,87 @@ def test_e2_portable_fallback_when_dirfd_unsupported(tmp_path, monkeypatch) -> N
     else:
         with pytest.raises(ValidationError):
             ddr_batch._open_entry_fd(base.resolve(), "sub/ok.pdf")
+
+
+# --- Phase B3 (2026-11-29A): adversarial Windows handle-bridge tests ----------
+# These run ONLY on Windows (os.name == "nt"); elsewhere they skip — a skip is
+# NOT a pass, and Windows CI is the qualification lane for them.
+
+win_only = pytest.mark.skipif(os.name != "nt", reason="Windows handle bridge semantics")
+
+
+@win_only
+def test_b3_regular_file_opens_and_bytes_exact(tmp_path):
+    from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
+
+    raw = b"PDF-%PDF-1.4\r\n%\xe2\xe3\xcf\xd3\n" + bytes(range(256))
+    f = tmp_path / "doc.pdf"
+    f.write_bytes(raw)
+    fd = _open_entry_fd_portable(tmp_path.resolve(), ["doc.pdf"], "doc.pdf")
+    try:
+        import os as _os
+
+        data = b""
+        while True:
+            chunk = _os.read(fd, 65536)
+            if not chunk:
+                break
+            data += chunk
+        assert data == raw  # exact byte preservation, no CRLF translation
+    finally:
+        os.close(fd)  # closes the CRT fd -> closes the handle exactly once
+
+
+@win_only
+def test_b3_directory_as_final_component_rejected(tmp_path):
+    from drilling_intelligence.core.errors import ValidationError
+    from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
+
+    (tmp_path / "sub").mkdir()
+    with pytest.raises(ValidationError):
+        _open_entry_fd_portable(tmp_path.resolve(), ["sub"], "sub")
+
+
+@win_only
+def test_b3_reparse_point_refused(tmp_path):
+    from drilling_intelligence.core.errors import ValidationError
+    from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
+
+    real = tmp_path / "real.pdf"
+    real.write_bytes(b"%PDF-1.4")
+    link = tmp_path / "link.pdf"
+    link.symlink_to(real, target_is_directory=False)
+    with pytest.raises(ValidationError):
+        _open_entry_fd_portable(tmp_path.resolve(), ["link.pdf"], "link.pdf")
+
+
+@win_only
+def test_b3_missing_component_rejected(tmp_path):
+    from drilling_intelligence.core.errors import ValidationError
+    from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
+
+    with pytest.raises(ValidationError):
+        _open_entry_fd_portable(tmp_path.resolve(), ["nope.pdf"], "nope.pdf")
+
+
+@win_only
+def test_b3_repeated_opens_do_not_leak_handles(tmp_path):
+    import ctypes
+    from ctypes import wintypes
+
+    from drilling_intelligence.operations.ddr_batch import _open_entry_fd_portable
+
+    f = tmp_path / "doc.pdf"
+    f.write_bytes(b"%PDF-1.4")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetProcessHandleCount.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetProcessHandleCount.restype = wintypes.BOOL
+    me = kernel32.GetCurrentProcess()
+    before = wintypes.DWORD(0)
+    kernel32.GetProcessHandleCount(me, ctypes.byref(before))
+    for _ in range(25):
+        fd = _open_entry_fd_portable(tmp_path.resolve(), ["doc.pdf"], "doc.pdf")
+        os.close(fd)
+    after = wintypes.DWORD(0)
+    kernel32.GetProcessHandleCount(me, ctypes.byref(after))
+    assert after.value <= before.value + 5  # no handle leak across repeated imports

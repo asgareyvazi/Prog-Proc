@@ -172,7 +172,12 @@ def read_survey_file_bytes(source_path: Path | str) -> tuple[bytes, str]:
     import stat as _stat
 
     try:
-        fd = os.open(str(source_path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        # O_BINARY: on Windows os.open defaults to TEXT mode, which would translate
+        # CRLF -> LF and corrupt the SHA-256 over the original bytes (Phase D).
+        fd = os.open(
+            str(source_path),
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0),
+        )
     except OSError as exc:
         raise ValidationError(
             f"survey source cannot be safely opened (symlink or inaccessible): {exc.strerror}",

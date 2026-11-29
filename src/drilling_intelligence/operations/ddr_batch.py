@@ -225,7 +225,11 @@ def _open_entry_fd_unix(base_resolved: Path, parts: list[str], raw: str) -> int:
         raise _DirFdUnsupported("os.O_DIRECTORY is not available on this platform")
     try:
         dir_fd = os.open(
-            str(base_resolved), os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0)
+            str(base_resolved),
+            os.O_RDONLY
+            | os.O_DIRECTORY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_BINARY", 0),
         )
     except OSError as exc:
         raise ValidationError(
@@ -236,7 +240,10 @@ def _open_entry_fd_unix(base_resolved: Path, parts: list[str], raw: str) -> int:
             try:
                 nxt = os.open(
                     component,
-                    os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0),
+                    os.O_RDONLY
+                    | os.O_DIRECTORY
+                    | getattr(os, "O_NOFOLLOW", 0)
+                    | getattr(os, "O_BINARY", 0),
                     dir_fd=dir_fd,
                 )
             except (NotImplementedError, OSError) as exc:
@@ -249,7 +256,11 @@ def _open_entry_fd_unix(base_resolved: Path, parts: list[str], raw: str) -> int:
             os.close(dir_fd)
             dir_fd = nxt
         try:
-            return os.open(parts[-1], os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=dir_fd)
+            return os.open(
+                parts[-1],
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0),
+                dir_fd=dir_fd,
+            )
         except (NotImplementedError, OSError) as exc:
             if isinstance(exc, NotImplementedError) or getattr(exc, "errno", None) in (22, 38):
                 raise _DirFdUnsupported(str(exc)) from exc
@@ -265,17 +276,27 @@ def _open_entry_fd_unix(base_resolved: Path, parts: list[str], raw: str) -> int:
 
 
 def _open_entry_fd_portable(base_resolved: Path, parts: list[str], raw: str) -> int:
-    """B2: Windows handle-based safe traversal — NOT a check-then-use lstat walk.
+    """B2/C: Windows handle-based safe traversal — NOT a check-then-use lstat walk.
 
-    Each component is opened with ``CreateFileW`` using
-    ``FILE_FLAG_BACKUP_SEMANTICS`` (directories) and ``FILE_FLAG_OPEN_REPARSE_POINT``
-    (never follow a symlink/reparse point), and the handle is validated with
-    ``GetFileType`` before use. The final component is opened as a file handle and
-    converted to a CRT fd with ``msvcrt.open_osfhandle``, so the fd the caller reads
-    from is the very handle that was validated — a path swapped between check and use
-    cannot slip through. On any non-Windows platform that lacks dir_fd support this
-    fails closed: secure Batch Import is NOT QUALIFIED there rather than silently
-    downgraded.
+    Security contract (Windows):
+      * every component is opened with ``CreateFileW`` + ``FILE_FLAG_OPEN_REPARSE_POINT``
+        so a symlink/junction is opened AS the reparse point, never followed;
+      * each opened handle is inspected with ``GetFileInformationByHandleEx``
+        (``FileAttributeTagInfo``) — the reparse tag and attributes come from the
+        HANDLE, not from a path string, so there is no check-then-use window;
+      * intermediate directory handles are kept OPEN until the final fd exists
+        (share mode excludes FILE_SHARE_DELETE), which pins each component against
+        rename/replacement while traversal proceeds;
+      * the final regular file's handle is converted to a CRT fd with the stdlib
+        ``msvcrt.open_osfhandle`` — the CRT fd then OWNS the handle (closing the fd
+        closes the handle exactly once; the raw handle is never closed again);
+      * on any non-Windows platform that lacks dir_fd support this fails closed:
+        secure Batch Import is NOT QUALIFIED there rather than silently downgraded.
+
+    NOTE: ``ctypes.CDLL("msvcrt").open_osfhandle`` does NOT exist on modern Windows
+    (UCRT exports it from ucrtbase, not msvcrt.dll) — that was the
+    ``AttributeError: function 'open_osfhandle' not found`` defect. The stdlib
+    ``msvcrt`` module is the supported bridge and is used here.
     """
     import os
 
@@ -288,7 +309,6 @@ def _open_entry_fd_portable(base_resolved: Path, parts: list[str], raw: str) -> 
     from ctypes import wintypes
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    msvcrt = ctypes.CDLL("msvcrt")
     # Explicit signatures: without argtypes ctypes passes Python str as ANSI bytes,
     # which CreateFileW (a *W function) would misread — set them properly.
     kernel32.CreateFileW.argtypes = [
@@ -305,16 +325,32 @@ def _open_entry_fd_portable(base_resolved: Path, parts: list[str], raw: str) -> 
     kernel32.GetFileType.restype = wintypes.DWORD
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.CloseHandle.restype = wintypes.BOOL
-    msvcrt.open_osfhandle.argtypes = [ctypes.c_long, ctypes.c_int]
-    msvcrt.open_osfhandle.restype = ctypes.c_int
+    # FileAttributeTagInfo: query attributes + reparse tag FROM THE HANDLE.
+    kernel32.GetFileInformationByHandleEx.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+    ]
+    kernel32.GetFileInformationByHandleEx.restype = wintypes.BOOL
+
+    class _FileAttributeTagInfo(ctypes.Structure):
+        _fields_ = [
+            ("dwFileAttributes", wintypes.DWORD),
+            ("dwReserved0", wintypes.DWORD),  # reparse tag when FILE_ATTRIBUTE_REPARSE_POINT
+        ]
 
     GENERIC_READ = 0x80000000
     FILE_SHARE_READ = 0x00000001
     FILE_SHARE_WRITE = 0x00000002
+    # deliberately NO FILE_SHARE_DELETE: an open intermediate handle pins the object
     OPEN_EXISTING = 3
     FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
     FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
     FILE_TYPE_DISK = 0x0001
+    FILE_ATTRIBUTE_DIRECTORY = 0x00000010
+    FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
+    FILE_ATTRIBUTE_TAG_INFO_CLASS = 2  # FileAttributeTagInfo
     INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
 
     def _create(path: str, is_dir: bool) -> int:
@@ -334,11 +370,35 @@ def _open_entry_fd_portable(base_resolved: Path, parts: list[str], raw: str) -> 
                 f"manifest path component cannot be opened (reparse point or missing): win32 error {err}",
                 path=raw,
             )
-        if kernel32.GetFileType(handle) != FILE_TYPE_DISK:
+        try:
+            if kernel32.GetFileType(handle) != FILE_TYPE_DISK:
+                raise ValidationError(
+                    "manifest path component is not a disk file/directory", path=raw
+                )
+            info = _FileAttributeTagInfo()
+            if not kernel32.GetFileInformationByHandleEx(
+                handle, FILE_ATTRIBUTE_TAG_INFO_CLASS, ctypes.byref(info), ctypes.sizeof(info)
+            ):
+                err = ctypes.get_last_error()
+                raise ValidationError(
+                    f"manifest path component attributes cannot be inspected: win32 error {err}",
+                    path=raw,
+                )
+            if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT:
+                raise ValidationError(
+                    "manifest path component is a reparse point (symlink/junction); refused",
+                    path=raw,
+                )
+            if is_dir and not (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY):
+                raise ValidationError("manifest path component is not a directory", path=raw)
+            if not is_dir and (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY):
+                raise ValidationError(
+                    "manifest path final component is a directory, not a regular file",
+                    path=raw,
+                )
+        except Exception:
             kernel32.CloseHandle(handle)
-            raise ValidationError(
-                "manifest path component is not a regular disk file/directory", path=raw
-            )
+            raise
         return handle
 
     handles: list[int] = []
@@ -349,8 +409,13 @@ def _open_entry_fd_portable(base_resolved: Path, parts: list[str], raw: str) -> 
             handles.append(_create(current, is_dir=True))
         final = _create(current + "\\" + parts[-1], is_dir=False)
         handles.append(final)
-        fd = msvcrt.open_osfhandle(int(final), os.O_RDONLY | os.O_BINARY)
-        handles.remove(final)  # the CRT fd now owns the handle
+        # stdlib msvcrt bridge: the returned CRT fd takes ownership of the handle.
+        import msvcrt as _msvcrt
+
+        fd = _msvcrt.open_osfhandle(int(final), os.O_RDONLY | os.O_BINARY)
+        if fd < 0:
+            raise ValidationError("manifest file handle could not be converted to an fd", path=raw)
+        handles.remove(final)  # the CRT fd now owns the handle — never closed twice
         return fd
     finally:
         for handle in handles:
