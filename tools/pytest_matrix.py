@@ -212,15 +212,45 @@ def record_evidence(
         if state_match is not None:
             state_exit = int(state_match.group(1))
     try:
-        if state is None or state.startswith("NOT RUN") or state == "RUNNING":
+        if state is not None and state == "RUNNING":
+            # F1: the process started but never completed (e.g. native crash) —
+            # that is BLOCKED execution, not "not run" and not a pass.
+            result = "BLOCKED"
+            reason = "pytest process started but never wrote a completion record"
+        elif state is None or state.startswith("NOT RUN"):
             result = "NOT RUN"
             reason = state or "pytest state file was not produced"
         elif state_exit is None:
             result = "INVALID"
             reason = "pytest run-state file is malformed"
         elif any(item["state"] != "PRESENT" for item in files.values()):
-            result = "NOT PRODUCED"
-            reason = "one or more required pytest evidence files are missing or unreadable"
+            # F2: a failed pytest run still writes totals/junit/exit; if those core
+            # records exist and agree, classify from them (FAIL) instead of hiding
+            # the failure behind NOT PRODUCED. Only truly absent core evidence is
+            # NOT PRODUCED.
+            core = ("stats", "junit", "exit")
+            core_missing = [k for k in core if files[k]["state"] != "PRESENT"]
+            if core_missing:
+                result = "NOT PRODUCED"
+                reason = "core pytest evidence files are missing or unreadable: " + ", ".join(
+                    core_missing
+                )
+            else:
+                totals = _read_totals(Path(_REQUIRED_FILES["stats"]))
+                junit = _junit_totals(Path(_REQUIRED_FILES["junit"]))
+                _compare_totals(totals, junit)
+                shell_exit = _exit_code(Path(_REQUIRED_FILES["exit"]))
+                result = (
+                    "FAIL"
+                    if (
+                        totals["failed"] or totals["errors"] or totals["xpassed"] or shell_exit != 0
+                    )
+                    else "PASS"
+                )
+                reason = (
+                    f"classified from present core evidence despite missing "
+                    f"secondary files; exit={shell_exit}, failed={totals['failed']}"
+                )
         else:
             totals = _read_totals(Path(_REQUIRED_FILES["stats"]))
             junit = _junit_totals(Path(_REQUIRED_FILES["junit"]))
@@ -230,12 +260,14 @@ def record_evidence(
                 raise EvidenceError("pytest run-state and shell exit disagree")
             if shell_exit != totals["exit"]:
                 raise EvidenceError("pytest shell exit and session exit disagree")
-            if totals_step != "success" or shell_exit != 0:
+            if totals["failed"] or totals["errors"] or totals["xpassed"]:
+                # F3: a recorded failure is FAIL evidence no matter what the
+                # publisher step or shell exit claims — never converted to PASS.
+                result = "FAIL"
+                reason = "pytest recorded failures, errors, or unexpected passes"
+            elif totals_step != "success" or shell_exit != 0:
                 result = "FAIL"
                 reason = f"pytest publisher outcome={totals_step}; exit={shell_exit}"
-            elif totals["failed"] or totals["errors"] or totals["xpassed"]:
-                result = "FAIL"
-                reason = "pytest has failures, errors, or unexpected passes"
             elif totals["passed"] + totals["xpassed"] == 0:
                 result = "FAIL"
                 reason = "no tests passed; all collected tests were skipped or xfailed"

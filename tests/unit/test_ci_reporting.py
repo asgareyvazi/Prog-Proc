@@ -538,7 +538,9 @@ def test_pytest_matrix_malformed_run_state_is_invalid(tmp_path: Path, monkeypatc
     assert "run-state file is malformed" in evidence["reason"]
 
 
-def test_pytest_matrix_interrupted_state_is_not_run(tmp_path: Path, monkeypatch):
+def test_pytest_matrix_interrupted_state_is_blocked_not_pass(tmp_path: Path, monkeypatch):
+    # F1 (2026-11-29A): a run that started but never completed is BLOCKED
+    # execution evidence — never NOT RUN (it did run) and never PASS.
     lane, _artifact = _pytest_matrix_lane(
         tmp_path, platform="Linux", version="3.11", monkeypatch=monkeypatch
     )
@@ -554,8 +556,45 @@ def test_pytest_matrix_interrupted_state_is_not_run(tmp_path: Path, monkeypatch)
         totals_step="success",
     )
     evidence = json.loads((lane / "pytest-matrix-evidence.json").read_text(encoding="utf-8"))
-    assert result == evidence["result"] == "NOT RUN"
+    assert result == evidence["result"] == "BLOCKED"
     assert evidence["totals"] is None
+
+
+def test_pytest_matrix_failed_run_with_present_core_evidence_is_fail(tmp_path: Path, monkeypatch):
+    # F2/F3 (2026-11-29A): a failed pytest run whose totals/junit/exit records
+    # exist is valid FAIL evidence — not NOT PRODUCED, and never PASS.
+    lane, _artifact = _pytest_matrix_lane(
+        tmp_path,
+        platform="Linux",
+        version="3.11",
+        monkeypatch=monkeypatch,
+        totals={
+            "collected": 5,
+            "passed": 3,
+            "failed": 2,
+            "errors": 0,
+            "skipped": 0,
+            "xfailed": 0,
+            "xpassed": 0,
+        },
+    )
+    from tools.pytest_matrix import record_evidence
+
+    (lane / "pytest-exit.txt").write_text("1\n", encoding="utf-8")
+    (lane / "pytest-run-state.txt").write_text("COMPLETED exit=1\n", encoding="utf-8")
+    # secondary file missing on purpose: core evidence must still classify FAIL
+    (lane / "pytest-output.txt").unlink()
+    monkeypatch.chdir(lane)
+    result = record_evidence(
+        platform="Linux",
+        python_version="3.11",
+        artifact_name="pytest-cp3.11-a1",
+        output=Path("pytest-matrix-evidence.json"),
+        totals_step="failure",
+    )
+    evidence = json.loads((lane / "pytest-matrix-evidence.json").read_text(encoding="utf-8"))
+    assert result == evidence["result"] == "FAIL"
+    assert evidence["totals"]["failed"] == 2
 
 
 def test_pytest_matrix_sha_tamper_in_downloaded_totals_invalidates_lane(
