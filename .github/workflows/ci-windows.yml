@@ -366,7 +366,8 @@ jobs:
                   os.close(fd)
               print("::notice::handle-bridge probe: OK")
           except Exception:
-              print("::error::handle-bridge probe FAILED`n" + traceback.format_exc())
+              for line in traceback.format_exc().splitlines():
+                  print("::error::probe: " + line)
               sys.exit(0)
           '@
           python -c $probe
