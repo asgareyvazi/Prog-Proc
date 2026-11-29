@@ -350,7 +350,9 @@ def _open_entry_fd_portable(base_resolved: Path, parts: list[str], raw: str) -> 
     FILE_TYPE_DISK = 0x0001
     FILE_ATTRIBUTE_DIRECTORY = 0x00000010
     FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
-    FILE_ATTRIBUTE_TAG_INFO_CLASS = 9  # FileAttributeTagInfo (class 2 is FileNameInfo -> ERROR_MORE_DATA)
+    FILE_ATTRIBUTE_TAG_INFO_CLASS = (
+        9  # FileAttributeTagInfo (class 2 is FileNameInfo -> ERROR_MORE_DATA)
+    )
     INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
 
     def _create(path: str, is_dir: bool) -> int:
