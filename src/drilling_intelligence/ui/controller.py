@@ -143,6 +143,53 @@ class ReviewController:
                 for row in rows
             ]
 
+    def planning_overview(self, well_id: str = "") -> dict[str, Any]:
+        """Plan-vs-actual rows plus offset wells (same field) for one well.
+
+        Plan-vs-actual comes from EngineeringRepository.plan_actual_summary (arithmetic
+        on stored planned/actual columns, never imputed); offsets are the other wells
+        in the same field, read from the well registry. All source-backed.
+        """
+        from ..engineering.repository import EngineeringRepository
+        from ..wells.repository import WellRepository
+
+        workspace = self._require_workspace()
+        wells = self.list_wells()
+        active = self.resolve_well(well_id) if well_id else (wells[0].well_id if wells else "")
+        out: dict[str, Any] = {
+            "active_well_id": active,
+            "wells": [w.__dict__ for w in wells],
+            "plan_actual": [],
+            "offsets": [],
+        }
+        if not active:
+            return out
+        with workspace.database.read_only() as session:
+            repo = EngineeringRepository(session)
+            out["plan_actual"] = repo.plan_actual_summary(well_id=active)
+            well_repo = WellRepository(session)
+            well = well_repo.get_well(active)
+            field_id = str(well.field_id) if well is not None and well.field_id else ""
+            if field_id:
+                for row in well_repo.list_wells():
+                    if str(getattr(row, "field_id", "") or "") != field_id:
+                        continue
+                    if str(row.id) == active:
+                        continue
+                    sections = (
+                        well_repo.list_sections(str(row.id))
+                        if hasattr(well_repo, "list_sections")
+                        else []
+                    )
+                    out["offsets"].append(
+                        {
+                            "well_id": str(row.id),
+                            "name": str(row.name),
+                            "section_count": len(sections),
+                        }
+                    )
+        return out
+
     def engineering_modules_overview(self, well_id: str = "") -> dict[str, Any]:
         """Per-well rows for every engineering module, exactly as stored.
 

@@ -114,6 +114,7 @@ _NAVIGATION = (
     "Daily DDR",
     "Operations & NPT",
     "Engineering Modules",
+    "Planning & Offsets",
     "Decision",
     "Comparison",
     "Report",
@@ -359,6 +360,7 @@ class MainWindow(QMainWindow):
         self._build_ddr_page()
         self._build_operations_page()
         self._build_engineering_modules_page()
+        self._build_planning_page()
         self._build_decision_page()
         self._build_comparison_page()
         self._build_report_page()
@@ -1199,6 +1201,87 @@ class MainWindow(QMainWindow):
         self.modules_model_well_control_events.set_rows(overview.get("well_control_events", []))
         self.modules_model_hse_incidents.set_rows(overview.get("hse_incidents", []))
         self.modules_model_rigs.set_rows(overview.get("rigs", []))
+
+    def _build_planning_page(self) -> None:
+        """Phase 6: plan-vs-actual for one well plus offset wells in the same field."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            QLabel(
+                "Planning view for one well: planned vs as-drilled per section (arithmetic on "
+                "stored columns; missing sides are labelled, never imputed) and offset wells "
+                "from the same field."
+            )
+        )
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Well"))
+        self.planning_well_combo = QComboBox()
+        self.planning_well_combo.currentIndexChanged.connect(self._planning_well_changed)
+        controls.addWidget(self.planning_well_combo, 1)
+        self.planning_refresh_button = QPushButton("Refresh")
+        self.planning_refresh_button.clicked.connect(self._refresh_planning)
+        controls.addWidget(self.planning_refresh_button)
+        layout.addLayout(controls)
+
+        plan_box = QGroupBox("Plan vs actual (per section)")
+        plan_layout = QVBoxLayout(plan_box)
+        self.planning_plan_table, self.planning_plan_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("section", "Section", 170),
+                    ("metric", "Metric", 130),
+                    ("status", "Status", 120),
+                    ("planned", "Planned", 110),
+                    ("actual", "Actual", 110),
+                    ("variance", "Variance", 100),
+                    ("unit", "Unit", 70),
+                )
+            )
+        )
+        plan_layout.addWidget(self.planning_plan_table)
+        layout.addWidget(plan_box)
+
+        offset_box = QGroupBox("Offset wells (same field)")
+        offset_layout = QVBoxLayout(offset_box)
+        self.planning_offset_table, self.planning_offset_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("name", "Well", 220),
+                    ("well_id", "Well ID", 260),
+                    ("section_count", "Sections", 90),
+                )
+            )
+        )
+        offset_layout.addWidget(self.planning_offset_table)
+        layout.addWidget(offset_box)
+        self.pages.addWidget(page)
+
+    def _planning_well_changed(self, _index: int) -> None:
+        self._refresh_planning()
+
+    def _refresh_planning(self) -> None:
+        """Render plan-vs-actual and offsets from controller.planning_overview()."""
+        if self.controller.workspace is None:
+            return
+        try:
+            current = self.planning_well_combo.currentData()
+            overview = self.controller.planning_overview(str(current or ""))
+        except Exception:  # noqa: BLE001 - page must never break the window
+            return
+        with QSignalBlocker(self.planning_well_combo):
+            self.planning_well_combo.clear()
+            for w in overview.get("wells", []):
+                label = str(w.get("name") or "?")
+                if w.get("field_name"):
+                    label += f"  ({w['field_name']})"
+                self.planning_well_combo.addItem(label, w.get("well_id"))
+            idx = self.planning_well_combo.findData(overview.get("active_well_id"))
+            if idx >= 0:
+                self.planning_well_combo.setCurrentIndex(idx)
+        self.planning_plan_model.set_rows(overview.get("plan_actual", []))
+        self.planning_offset_model.set_rows(overview.get("offsets", []))
 
     def _build_decision_page(self) -> None:
         """The decision pack, rendered exactly as the service returned it.
@@ -3478,6 +3561,8 @@ class MainWindow(QMainWindow):
                 self._refresh_operations()
             if _NAVIGATION[index] == "Engineering Modules":
                 self._refresh_engineering_modules()
+            if _NAVIGATION[index] == "Planning & Offsets":
+                self._refresh_planning()
             if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 
