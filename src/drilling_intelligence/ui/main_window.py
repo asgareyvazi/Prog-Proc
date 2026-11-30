@@ -119,6 +119,7 @@ _NAVIGATION = (
     "Document Center",
     "Search",
     "AI Copilot",
+    "Import & Export",
     "Decision",
     "Comparison",
     "Report",
@@ -369,6 +370,7 @@ class MainWindow(QMainWindow):
         self._build_document_center_page()
         self._build_search_page()
         self._build_copilot_page()
+        self._build_importexport_page()
         self._build_decision_page()
         self._build_comparison_page()
         self._build_report_page()
@@ -1598,6 +1600,70 @@ class MainWindow(QMainWindow):
         self.copilot_citations.clear()
         for cite in result.get("citations", []):
             self.copilot_citations.addItem(str(cite))
+
+    def _build_importexport_page(self) -> None:
+        """Phase 11: export interop + pointers to the existing import workflows.
+
+        Imports already live on their own pages (Intake, Batch DDR Import, Survey
+        Import); this page exports a JSON snapshot of the read-only workspace views.
+        """
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            QLabel(
+                "Import workflows: Intake (single documents), Batch DDR Import, Survey "
+                "Import. Export here writes a JSON snapshot of the workspace's read-only "
+                "views - an export, never a verified engineering record. Program/Procedure "
+                "export lives on their builder pages."
+            )
+        )
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Well"))
+        self.io_well_combo = QComboBox()
+        controls.addWidget(self.io_well_combo, 1)
+        self.io_refresh_button = QPushButton("Refresh wells")
+        self.io_refresh_button.clicked.connect(self._refresh_io_wells)
+        controls.addWidget(self.io_refresh_button)
+        layout.addLayout(controls)
+        self.io_export_button = QPushButton("Export workspace summary JSON…")
+        self.io_export_button.clicked.connect(self._export_summary)
+        layout.addWidget(self.io_export_button)
+        self.io_status_label = QLabel("No export run yet.")
+        self.io_status_label.setWordWrap(True)
+        layout.addWidget(self.io_status_label)
+        self.pages.addWidget(page)
+
+    def _refresh_io_wells(self) -> None:
+        if self.controller.workspace is None:
+            return
+        try:
+            wells = self.controller.list_wells()
+        except Exception:  # noqa: BLE001
+            return
+        with QSignalBlocker(self.io_well_combo):
+            self.io_well_combo.clear()
+            self.io_well_combo.addItem("(all wells / first well)", "")
+            for w in wells:
+                self.io_well_combo.addItem(w.name, w.well_id)
+
+    def _export_summary(self) -> None:
+        if self.controller.workspace is None:
+            return
+        path, _selected = QFileDialog.getSaveFileName(
+            self, "Export workspace summary", "workspace_summary.json", "JSON (*.json)"
+        )
+        if not path:
+            return
+        well_id = str(self.io_well_combo.currentData() or "")
+        try:
+            result = self.controller.export_workspace_summary(path, well_id)
+        except Exception as exc:  # noqa: BLE001 - surfaced, not swallowed
+            self.io_status_label.setText(f"Export failed: {exc}")
+            return
+        self.io_status_label.setText(
+            f"Exported {result['path']} (well={result['well_id'] or 'first'}, "
+            f"sections={', '.join(result['sections'])}). Export, not a verified record."
+        )
 
     def _build_decision_page(self) -> None:
         """The decision pack, rendered exactly as the service returned it.
@@ -3932,6 +3998,8 @@ class MainWindow(QMainWindow):
                 self._refresh_search_wells()
             if _NAVIGATION[index] == "AI Copilot":
                 self._refresh_copilot_wells()
+            if _NAVIGATION[index] == "Import & Export":
+                self._refresh_io_wells()
             if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 

@@ -143,6 +143,34 @@ class ReviewController:
                 for row in rows
             ]
 
+    def export_workspace_summary(self, path: str, well_id: str = "") -> dict[str, Any]:
+        """Write a JSON snapshot of the read-only workspace views for one well.
+
+        Contains only registry-backed views (dashboard, operations/NPT, planning,
+        engineering modules, calculation gates). Marked as an export, never as a
+        verified engineering record.
+        """
+        import json
+        from datetime import UTC, datetime
+        from pathlib import Path as _Path
+
+        active = self.resolve_well(well_id) if well_id else ""
+        payload = {
+            "export_kind": "workspace_summary_export",
+            "exported_at": datetime.now(UTC).isoformat(),
+            "not_an_engineering_record": True,
+            "well_id": active,
+            "dashboard": self.dashboard_summary(active),
+            "operations": self.operations_overview(active),
+            "planning": self.planning_overview(active),
+            "engineering_modules": self.engineering_modules_overview(active),
+            "calculations": self.calculations_overview(active),
+        }
+        target = _Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+        return {"path": str(target), "well_id": active, "sections": sorted(payload.keys())}
+
     def ai_copilot(self, question: str, well_id: str = "") -> dict[str, Any]:
         """Grounded copilot answer: retrieved workspace records as context only.
 
