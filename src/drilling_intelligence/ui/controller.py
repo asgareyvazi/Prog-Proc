@@ -765,10 +765,13 @@ class ReviewController:
                 "duration_hours": n.duration_hours,
                 "duration_basis": n.duration_basis,
                 "report_id": n.report_id,
+                "status": str(getattr(n, "status", "") or ""),
             }
             for n in npt
         ]
-        out["open_npt"] = [row for row in out["npt"] if row["duration_hours"] is not None]
+        # "Open" means the NPT event is still CANDIDATE - no human has confirmed or rejected
+        # it yet. A stated duration is NOT an open/closed signal; the confirmation status is.
+        out["open_npt"] = [row for row in out["npt"] if row["status"] == "CANDIDATE"]
         out["problems_count"] = len(ops.list_problems(well_id=active, limit=500))
         with workspace.database.read_only() as session:
             calcs = EngineeringRepository(session).calculations_for(well_id=active, limit=200)
@@ -851,9 +854,10 @@ class ReviewController:
             reports = ddr.list_reports(active, include_history=False) if active else []
             summary["latest_ddr"] = reports[-1] if reports else None
             summary["ddr_count"] = len(reports)
-            # open NPT (not closed) for the active well
+            # open NPT = still CANDIDATE (no human confirmation/rejection yet); one
+            # semantic shared with operations_overview(). status="OPEN" matched nothing.
             ops = OperationalService.for_workspace(workspace)
-            npts = ops.list_npt(well_id=active, status="OPEN") if active else []
+            npts = ops.list_npt(well_id=active, status="CANDIDATE") if active else []
             summary["open_npt_count"] = len(npts)
             summary["npt_events"] = [
                 {

@@ -41,7 +41,6 @@ Overview (USABLE)، Well Workspace (USABLE)، Operations & NPT (USABLE)، Engine
 - Linux و Windows CI روی SHA نهایی این گزارش — run IDها پس از push نهایی در بخش G درج می‌شوند.
 
 ## G. SHA نهایی و نتیجهٔ CI (exact-SHA)
-- **SHA نهایی qualificato:** `472fe0e1b0d44b2bf4b1d264177ab3d1db9b572c`
-- **Linux CI run 46384308370 روی `472fe0e1b0d44b2bf4b1d264177ab3d1db9b572c`: conclusion = success**
-- **Windows CI run 46384308295 روی `472fe0e1b0d44b2bf4b1d264177ab3d1db9b572c`: conclusion = success**
+- **SHA کد:** `472fe0e1b0d44b2bf4b1d264177ab3d1db9b572c` — Linux run 46384308370 و Windows run 46384308295 هر دو success.
+- **SHA نهایی branch (پس از commit گزارش):** `1d51144c78021150abcd9ab76408cabccb1a62e9` — Linux CI run 46393475795 و Windows CI run 46393475791 هر دو روی همین SHA دقیق success بودند.
 - runهای میانی: `a3808de` به علت korrektamente pin (lxml 6.2.1/coverage 7.18.0 upstream) و یک assertion UI (تعداد familyهای template) red بود؛ هر دو اصلاح و در `472fe0e` سبز شدند.
