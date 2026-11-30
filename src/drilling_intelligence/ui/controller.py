@@ -143,6 +143,63 @@ class ReviewController:
                 for row in rows
             ]
 
+    def ai_copilot(self, question: str, well_id: str = "") -> dict[str, Any]:
+        """Grounded copilot answer: retrieved workspace records as context only.
+
+        The provider is probed first; if it is not reachable the answer is a status,
+        never a guess. When it answers, the prompt contains only search hits with
+        citations and instructs the model to answer strictly from them, to say when
+        the records do not answer, and never to invent engineering values. The
+        completion is flagged non-authoritative by contract.
+        """
+        from ..integrations.ai.contract import ProviderState
+        from ..integrations.ai.ollama import OllamaAdapter
+
+        workspace = self._require_workspace()
+        wells = self.list_wells()
+        active = self.resolve_well(well_id) if well_id else (wells[0].well_id if wells else "")
+        question = str(question or "").strip()
+        base: dict[str, Any] = {
+            "question": question,
+            "active_well_id": active,
+            "status": "",
+            "text": "",
+            "citations": [],
+            "authoritative": False,
+        }
+        if not question:
+            base["status"] = "EMPTY QUESTION"
+            return base
+        settings = getattr(workspace, "settings", None)
+        ai = getattr(settings, "ai", None) if settings is not None else None
+        provider = str(getattr(ai, "provider", "none") or "none").lower() if ai else "none"
+        if ai is None or provider == "none":
+            base["status"] = "NOT CONFIGURED (ai.provider=none)"
+            return base
+        adapter = OllamaAdapter(ai)
+        status = adapter.probe()
+        if status.state is not ProviderState.SUCCESSFUL:
+            base["status"] = f"PROVIDER {status.state.value.upper()}"
+            base["text"] = str(getattr(status, "reason", "") or "")
+            return base
+        hits = self.search_workspace(question, active)
+        base["citations"] = [r.get("citation") for r in hits.get("results", [])][:10]
+        context = "\n".join(
+            f"[{r.get('citation')}] {r.get('snippet', '')}" for r in hits.get("results", [])[:10]
+        )
+        prompt = (
+            "You are answering from retrieved workspace records only. Use ONLY the cited "
+            "records below. If they do not answer the question, say so explicitly. Never "
+            "invent engineering values, formulas, units, thresholds, standards or operational "
+            "instructions. Cite the bracketed citation for every claim.\n\n"
+            f"RECORDS:\n{context or '(no records retrieved)'}\n\nQUESTION: {question}"
+        )
+        completion = adapter.complete(prompt)
+        base["status"] = f"ANSWERED ({completion.state.value}, model={completion.model})"
+        base["text"] = completion.text
+        base["authoritative"] = False
+        return base
+
     def documents_overview(self, well_id: str = "") -> dict[str, Any]:
         """Registered documents (and per-well filter) exactly as stored in the registry."""
         from ..documents.repository import DocumentRepository

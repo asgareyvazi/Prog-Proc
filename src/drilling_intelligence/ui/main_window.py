@@ -118,6 +118,7 @@ _NAVIGATION = (
     "Analytics",
     "Document Center",
     "Search",
+    "AI Copilot",
     "Decision",
     "Comparison",
     "Report",
@@ -367,6 +368,7 @@ class MainWindow(QMainWindow):
         self._build_analytics_page()
         self._build_document_center_page()
         self._build_search_page()
+        self._build_copilot_page()
         self._build_decision_page()
         self._build_comparison_page()
         self._build_report_page()
@@ -1528,6 +1530,74 @@ class MainWindow(QMainWindow):
             f"(mode={result['mode']}, fts={result['fts_used']}, truncated={result['truncated']})"
         )
         self.search_model.set_rows(result.get("results", []))
+
+    def _build_copilot_page(self) -> None:
+        """Phase 10: grounded AI copilot - answers only from cited workspace records."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            QLabel(
+                "Copilot answers are grounded in retrieved workspace records and always carry "
+                "citations; they are never authoritative and never invent engineering values. "
+                "If no provider is reachable, the page says so instead of guessing."
+            )
+        )
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Well"))
+        self.copilot_well_combo = QComboBox()
+        controls.addWidget(self.copilot_well_combo, 1)
+        self.copilot_refresh_button = QPushButton("Refresh wells")
+        self.copilot_refresh_button.clicked.connect(self._refresh_copilot_wells)
+        controls.addWidget(self.copilot_refresh_button)
+        layout.addLayout(controls)
+        ask_row = QHBoxLayout()
+        self.copilot_input = QLineEdit()
+        self.copilot_input.setPlaceholderText("Ask about the workspace records…")
+        self.copilot_input.returnPressed.connect(self._run_copilot)
+        ask_row.addWidget(self.copilot_input, 1)
+        self.copilot_ask_button = QPushButton("Ask")
+        self.copilot_ask_button.clicked.connect(self._run_copilot)
+        ask_row.addWidget(self.copilot_ask_button)
+        layout.addLayout(ask_row)
+        self.copilot_status_label = QLabel("No question asked yet.")
+        self.copilot_status_label.setWordWrap(True)
+        layout.addWidget(self.copilot_status_label)
+        self.copilot_answer = QTextEdit()
+        self.copilot_answer.setReadOnly(True)
+        layout.addWidget(self.copilot_answer)
+        self.copilot_citations = QListWidget()
+        layout.addWidget(QLabel("Citations:"))
+        layout.addWidget(self.copilot_citations)
+        self.pages.addWidget(page)
+
+    def _refresh_copilot_wells(self) -> None:
+        if self.controller.workspace is None:
+            return
+        try:
+            wells = self.controller.list_wells()
+        except Exception:  # noqa: BLE001
+            return
+        with QSignalBlocker(self.copilot_well_combo):
+            self.copilot_well_combo.clear()
+            self.copilot_well_combo.addItem("(all wells)", "")
+            for w in wells:
+                self.copilot_well_combo.addItem(w.name, w.well_id)
+
+    def _run_copilot(self) -> None:
+        if self.controller.workspace is None:
+            return
+        question = self.copilot_input.text()
+        well_id = str(self.copilot_well_combo.currentData() or "")
+        try:
+            result = self.controller.ai_copilot(question, well_id)
+        except Exception as exc:  # noqa: BLE001 - surfaced, not swallowed
+            self.copilot_status_label.setText(f"Copilot failed: {exc}")
+            return
+        self.copilot_status_label.setText(f"Status: {result.get('status')} — not authoritative.")
+        self.copilot_answer.setPlainText(str(result.get("text") or "(no answer)"))
+        self.copilot_citations.clear()
+        for cite in result.get("citations", []):
+            self.copilot_citations.addItem(str(cite))
 
     def _build_decision_page(self) -> None:
         """The decision pack, rendered exactly as the service returned it.
@@ -3860,6 +3930,8 @@ class MainWindow(QMainWindow):
                 self._refresh_documents()
             if _NAVIGATION[index] == "Search":
                 self._refresh_search_wells()
+            if _NAVIGATION[index] == "AI Copilot":
+                self._refresh_copilot_wells()
             if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 
