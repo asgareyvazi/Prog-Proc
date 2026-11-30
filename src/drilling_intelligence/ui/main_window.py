@@ -111,6 +111,7 @@ _NAVIGATION = (
     "DDR Candidates",
     "Survey Import",
     "Daily DDR",
+    "Operations & NPT",
     "Decision",
     "Comparison",
     "Report",
@@ -354,6 +355,7 @@ class MainWindow(QMainWindow):
         self._build_ddr_candidates_page()
         self._build_survey_import_page()
         self._build_ddr_page()
+        self._build_operations_page()
         self._build_decision_page()
         self._build_comparison_page()
         self._build_report_page()
@@ -853,6 +855,106 @@ class MainWindow(QMainWindow):
         content.setStretchFactor(1, 2)
         layout.addWidget(content, 1)
         self.pages.addWidget(page)
+
+    def _build_operations_page(self) -> None:
+        """Phase 4: operations, NPT events and the V1 npt.hours_rollup for one well."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            QLabel(
+                "Operational view for one well: confirmed/promoted operations, NPT events as "
+                "stored, and the latest recorded npt.hours_rollup V1 calculation. The roll-up "
+                "is read from the calculation record, never recomputed here."
+            )
+        )
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Well"))
+        self.ops_well_combo = QComboBox()
+        self.ops_well_combo.currentIndexChanged.connect(self._operations_well_changed)
+        controls.addWidget(self.ops_well_combo, 1)
+        self.ops_refresh_button = QPushButton("Refresh")
+        self.ops_refresh_button.clicked.connect(self._refresh_operations)
+        controls.addWidget(self.ops_refresh_button)
+        layout.addLayout(controls)
+
+        self.ops_rollup_label = QLabel("NPT roll-up: —")
+        self.ops_rollup_label.setWordWrap(True)
+        layout.addWidget(self.ops_rollup_label)
+        self.ops_problems_label = QLabel("Problems: —")
+        layout.addWidget(self.ops_problems_label)
+
+        ops_box = QGroupBox("Well operations")
+        ops_layout = QVBoxLayout(ops_box)
+        self.ops_table, self.ops_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("operation_type", "Type", 140),
+                    ("label", "Label", 220),
+                    ("started_at", "Started", 160),
+                    ("ended_at", "Ended", 160),
+                    ("record_state", "State", 110),
+                )
+            )
+        )
+        ops_layout.addWidget(self.ops_table)
+        layout.addWidget(ops_box)
+
+        npt_box = QGroupBox("NPT events (as stored)")
+        npt_layout = QVBoxLayout(npt_box)
+        self.npt_table, self.npt_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("category", "Category", 160),
+                    ("description", "Description", 260),
+                    ("started_at", "Started", 160),
+                    ("duration_hours", "Hours", 80),
+                    ("duration_basis", "Basis", 90),
+                )
+            )
+        )
+        npt_layout.addWidget(self.npt_table)
+        layout.addWidget(npt_box)
+        self.pages.addWidget(page)
+
+    def _operations_well_changed(self, _index: int) -> None:
+        self._refresh_operations()
+
+    def _refresh_operations(self) -> None:
+        """Render operations/NPT from controller.operations_overview(); never invents rows."""
+        if self.controller.workspace is None:
+            return
+        try:
+            current = self.ops_well_combo.currentData()
+            overview = self.controller.operations_overview(str(current or ""))
+        except Exception:  # noqa: BLE001 - page must never break the window
+            self.ops_rollup_label.setText("NPT roll-up: unavailable")
+            return
+        with QSignalBlocker(self.ops_well_combo):
+            self.ops_well_combo.clear()
+            for w in self.controller.list_wells():
+                label = str(w.name or "?")
+                if w.field_name:
+                    label += f"  ({w.field_name})"
+                self.ops_well_combo.addItem(label, w.well_id)
+            idx = self.ops_well_combo.findData(overview.get("active_well_id"))
+            if idx >= 0:
+                self.ops_well_combo.setCurrentIndex(idx)
+        rollup = overview.get("npt_rollup")
+        if rollup:
+            self.ops_rollup_label.setText(
+                f"NPT roll-up ({rollup['method_id']} v{rollup['method_version']}, "
+                f"{rollup['status']}): {rollup['value']} {rollup['unit']} "
+                f"over {rollup['records']} records — read from the calculation record."
+            )
+        else:
+            self.ops_rollup_label.setText(
+                "NPT roll-up: — (no computed npt.hours_rollup record yet)"
+            )
+        self.ops_problems_label.setText(f"Problems: {overview.get('problems_count', 0)}")
+        self.ops_model.set_rows(overview.get("operations", []))
+        self.npt_model.set_rows(overview.get("npt", []))
 
     def _build_decision_page(self) -> None:
         """The decision pack, rendered exactly as the service returned it.
@@ -3128,6 +3230,8 @@ class MainWindow(QMainWindow):
                 self._refresh_dashboard()
             if _NAVIGATION[index] == "Well Workspace":
                 self._refresh_well_workspace()
+            if _NAVIGATION[index] == "Operations & NPT":
+                self._refresh_operations()
             if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 

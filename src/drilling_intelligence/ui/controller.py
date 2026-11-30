@@ -143,6 +143,78 @@ class ReviewController:
                 for row in rows
             ]
 
+    def operations_overview(self, well_id: str = "") -> dict[str, Any]:
+        """Operations, NPT events and the latest npt.hours_rollup for one well.
+
+        All rows are read back from the registry as stored; the only computed number is
+        the V1 ``npt.hours_rollup`` calculation record, read from the calculation table
+        (never recomputed here). Missing data is ``None``/empty, never invented.
+        """
+        from ..engineering.repository import EngineeringRepository
+        from ..engineering.service import NPT_ROLLUP_METHOD_ID
+        from ..operations.service import OperationalService
+
+        workspace = self._require_workspace()
+        wells = self.list_wells()
+        active = self.resolve_well(well_id) if well_id else (wells[0].well_id if wells else "")
+        ops = OperationalService.for_workspace(workspace)
+        out: dict[str, Any] = {
+            "active_well_id": active,
+            "operations": [],
+            "npt": [],
+            "open_npt": [],
+            "problems_count": 0,
+            "npt_rollup": None,
+        }
+        if not active:
+            return out
+        operations = ops.list_operations(well_id=active, limit=500)
+        out["operations"] = [
+            {
+                "id": o.id,
+                "operation_type": o.operation_type,
+                "label": o.label,
+                "started_at": o.started_at.isoformat() if o.started_at else None,
+                "ended_at": o.ended_at.isoformat() if o.ended_at else None,
+                "report_id": o.report_id,
+                "record_state": str(getattr(o, "record_state", "") or ""),
+            }
+            for o in operations
+        ]
+        npt = ops.list_npt(well_id=active, limit=500)
+        out["npt"] = [
+            {
+                "id": n.id,
+                "category": n.category,
+                "description": n.description,
+                "started_at": n.started_at.isoformat() if n.started_at else n.started_at_text,
+                "duration_hours": n.duration_hours,
+                "duration_basis": n.duration_basis,
+                "report_id": n.report_id,
+            }
+            for n in npt
+        ]
+        out["open_npt"] = [row for row in out["npt"] if row["duration_hours"] is not None]
+        out["problems_count"] = len(ops.list_problems(well_id=active, limit=500))
+        with workspace.database.read_only() as session:
+            calcs = EngineeringRepository(session).calculations_for(well_id=active, limit=200)
+        rollups = [
+            c for c in calcs if c.method_id == NPT_ROLLUP_METHOD_ID and str(c.status) == "COMPUTED"
+        ]
+        if rollups:
+            latest = rollups[0]
+            outputs = latest.outputs or {}
+            prop = outputs.get("npt_hours") or {}
+            out["npt_rollup"] = {
+                "method_id": latest.method_id,
+                "method_version": latest.method_version,
+                "value": prop.get("value"),
+                "unit": prop.get("unit"),
+                "records": (outputs.get("records")),
+                "status": str(latest.status),
+            }
+        return out
+
     def dashboard_summary(self, well_id: str = "") -> dict[str, Any]:
         """Operational dashboard data for the active workspace.
 
