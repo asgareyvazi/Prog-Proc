@@ -111,6 +111,7 @@ _NAVIGATION = (
     "Batch DDR Import",
     "DDR Candidates",
     "Survey Import",
+    "Trajectory",
     "Daily DDR",
     "Operations & NPT",
     "Engineering Modules",
@@ -362,6 +363,7 @@ class MainWindow(QMainWindow):
         self._build_batch_import_page()
         self._build_ddr_candidates_page()
         self._build_survey_import_page()
+        self._build_trajectory_page()
         self._build_ddr_page()
         self._build_operations_page()
         self._build_engineering_modules_page()
@@ -809,6 +811,12 @@ class MainWindow(QMainWindow):
 
         self.survey_import_page = SurveyImportPage(self._current_workspace)
         self.pages.addWidget(self.survey_import_page)
+
+    def _build_trajectory_page(self) -> None:
+        from .trajectory_page import TrajectoryPage
+
+        self.trajectory_page = TrajectoryPage(self._current_workspace)
+        self.pages.addWidget(self.trajectory_page)
 
     def _build_ddr_page(self) -> None:
         """Manual daily-report authoring linked to candidate operational activities."""
@@ -4034,6 +4042,8 @@ class MainWindow(QMainWindow):
                 self._refresh_well_workspace()
             if _NAVIGATION[index] == "Operations & NPT":
                 self._refresh_operations()
+            if _NAVIGATION[index] == "Trajectory":
+                self.trajectory_page.refresh()
             if _NAVIGATION[index] == "Engineering Modules":
                 self._refresh_engineering_modules()
             if _NAVIGATION[index] == "Planning & Offsets":

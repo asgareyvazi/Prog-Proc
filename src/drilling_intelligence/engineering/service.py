@@ -51,6 +51,7 @@ from ..core.units import UnitError, resolve_unit
 from ..database.models import Calculation, Document, DocumentVersion, NptRecord, Well
 from ..operations.repository import OperationsRepository
 from .repository import EngineeringRepository
+from .trajectory import TRAJECTORY_METHOD_ID
 
 __all__ = [
     "APPROVED_CALCULATION_METHODS",
@@ -65,10 +66,14 @@ __all__ = [
 #: The method this service applies, named so a stored row can be traced back to the code that wrote it.
 NPT_ROLLUP_METHOD_ID = "npt.hours_rollup"
 
-#: The only calculation methods qualified for execution from ANY entry point (Phase Q).
-#: Anything else - invented, remembered, or copied from a report - is refused here, so no
-#: CLI, UI, or service path can run an unapproved formula.
-APPROVED_CALCULATION_METHODS = frozenset({NPT_ROLLUP_METHOD_ID})
+#: Calculation methods qualified for execution from ANY entry point. Anything else -
+#: invented, remembered, or copied from a report - is refused here, so no CLI, UI, or
+#: service path can run an unapproved formula.
+#: - ``npt.hours_rollup`` V1 (Phase Q).
+#: - ``survey.minimum_curvature`` V1: documented minimum-curvature interpolation between
+#:   survey stations (see engineering/trajectory.py for the declared conventions/limits).
+
+APPROVED_CALCULATION_METHODS = frozenset({NPT_ROLLUP_METHOD_ID, TRAJECTORY_METHOD_ID})
 
 
 def execute_calculation(
@@ -161,6 +166,105 @@ class EngineeringService:
                 raise
 
     # -- lost-time roll-up ----------------------------------------------------
+    def record_trajectory_calculation(
+        self,
+        *,
+        well_id: str,
+        stations: list[dict[str, Any]],
+        north_reference: str = "grid",
+        datum: str = "",
+        vertical_section_azimuth_deg: float | None = None,
+        survey_run_id: str = "",
+        created_by: str = "system",
+        supersedes_id: str = "",
+        session: Session | None = None,
+    ) -> tuple[Any, bool]:
+        """Run minimum-curvature V1 over a station snapshot and persist the result.
+
+        The station list is snapshotted verbatim into the calculation inputs, so the
+        result stays reproducible even if the survey run is later revised. The method
+        is refused unless it is in APPROVED_CALCULATION_METHODS.
+        """
+        from ..core.errors import ValidationError
+        from .trajectory import (
+            StationInput,
+            minimum_curvature,
+            result_to_dict,
+            validate_stations,
+        )
+
+        if TRAJECTORY_METHOD_ID not in APPROVED_CALCULATION_METHODS:
+            raise ValidationError(
+                "calculation method is not approved for execution from any entry point",
+                method_id=TRAJECTORY_METHOD_ID,
+                approved=sorted(APPROVED_CALCULATION_METHODS),
+            )
+        parsed = [
+            StationInput(
+                md=float(item["md"]),
+                inclination_deg=float(item["inclination_deg"]),
+                azimuth_deg=float(item["azimuth_deg"]),
+                md_unit=str(item.get("md_unit") or "m"),
+                source_reference=str(item.get("source_reference") or ""),
+            )
+            for item in stations
+        ]
+        issues = validate_stations(parsed)
+        if issues:
+            raise ValidationError("survey stations failed validation", issues=issues)
+        result = minimum_curvature(
+            parsed,
+            north_reference=north_reference,
+            datum=datum,
+            vertical_section_azimuth_deg=vertical_section_azimuth_deg,
+        )
+        provenance = [
+            {
+                "kind": "trajectory_calculation",
+                "survey_run_id": survey_run_id or None,
+                "station_count": len(parsed),
+                "north_reference": result.north_reference,
+                "datum": result.datum,
+            }
+        ]
+        with self._session(session) as active:
+            row, created = EngineeringRepository(active).record_calculation(
+                method_id=result.method_id,
+                method_version=result.method_version,
+                calculation_type="well_trajectory",
+                record_state=RecordState.ACTUAL,
+                well_id=well_id,
+                section_id="",
+                inputs={
+                    "stations": [
+                        {
+                            "md": s.md,
+                            "md_unit": s.md_unit,
+                            "inclination_deg": s.inclination_deg,
+                            "azimuth_deg": s.azimuth_deg,
+                            "source_reference": s.source_reference,
+                        }
+                        for s in parsed
+                    ],
+                    "north_reference": result.north_reference,
+                    "datum": result.datum,
+                    "vertical_section_azimuth_deg": result.vertical_section_azimuth_deg,
+                },
+                outputs=result_to_dict(result),
+                assumptions=list(result.assumptions),
+                validation={
+                    "method": "minimum-curvature",
+                    "stations": len(parsed),
+                    "issues": issues,
+                    "warnings": list(result.warnings),
+                },
+                provenance=provenance,
+                status=CalculationStatus.COMPUTED,
+                supersedes_id=supersedes_id or None,
+                created_by=created_by,
+            )
+            return row, created
+
     def record_npt_rollup(
         self,
         *,
