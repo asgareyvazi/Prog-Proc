@@ -264,7 +264,7 @@ class ReviewController:
         synthetic; no real engineering values are supplied beyond internally
         consistent demo geometry.
         """
-        from datetime import datetime, timedelta, timezone
+        from datetime import UTC, datetime, timedelta
 
         from ..config import Settings
         from ..core.ids import new_id
@@ -282,7 +282,7 @@ class ReviewController:
         ws = Workspace.create(
             root_path / "workspace", settings, name="SYNTHETIC DEMO (not real data)"
         )
-        base = datetime(2026, 1, 5, 6, 0, tzinfo=timezone.utc)
+        base = datetime(2026, 1, 5, 6, 0, tzinfo=UTC)
         syn = {"synthetic": True, "note": "SYNTHETIC demo record - not real data"}
 
         with ws.database.unit_of_work() as session:
@@ -370,7 +370,7 @@ class ReviewController:
 
             ops_repo = OperationsRepository(session)
             # -- DDR-adjacent operations + NPT ----------------------------------
-            for i, (label, hours) in enumerate(
+            for i, (label, _hours) in enumerate(
                 (("SYNTHETIC drill 12 1/4 in section", None), ("SYNTHETIC wait on weather", 2.5)),
                 start=1,
             ):
