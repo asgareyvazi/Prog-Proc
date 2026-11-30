@@ -101,6 +101,7 @@ from .worker import (
 
 _NAVIGATION = (
     "Overview",
+    "Well Workspace",
     "Intake",
     "Program Builder",
     "Procedure Builder",
@@ -343,6 +344,7 @@ class MainWindow(QMainWindow):
 
     def _build_pages(self) -> None:
         self._build_overview_page()
+        self._build_well_workspace_page()
         self._build_intake_page()
         self._build_program_builder_page()
         self._build_procedure_builder_page()
@@ -405,6 +407,31 @@ class MainWindow(QMainWindow):
             form.addRow(title, label)
         layout.addWidget(identity)
 
+        # -- operational dashboard (Phase 1.1) --------------------------------
+        dashboard = QGroupBox("Operational Dashboard")
+        dash = QFormLayout(dashboard)
+        well_row = QHBoxLayout()
+        self.dashboard_well_combo = QComboBox()
+        self.dashboard_well_combo.currentIndexChanged.connect(self._dashboard_well_changed)
+        well_row.addWidget(self.dashboard_well_combo, 1)
+        dash.addRow("Active well", well_row)
+        self.dashboard_kpis: dict[str, QLabel] = {}
+        for key, title in (
+            ("latest_ddr", "Latest DDR"),
+            ("drilling_status", "Drilling status"),
+            ("open_npt", "Open NPT events"),
+            ("ddr_count", "DDR reports"),
+            ("programs", "Program revisions"),
+            ("procedures", "Procedures (LINKED/STALE)"),
+            ("survey", "Survey runs"),
+            ("sections", "Hole sections"),
+        ):
+            label = QLabel("—")
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.dashboard_kpis[key] = label
+            dash.addRow(title, label)
+        layout.addWidget(dashboard)
+
         self.overview_counts = QLabel("No review loaded.")
         self.overview_counts.setWordWrap(True)
         layout.addWidget(self.overview_counts)
@@ -413,6 +440,65 @@ class MainWindow(QMainWindow):
         )
         layout.addWidget(self.observations_table, 1)
         self.pages.addWidget(page)
+
+    def _refresh_dashboard(self) -> None:
+        """Render the operational dashboard from controller.dashboard_summary().
+
+        Missing data renders as "—" — the dashboard never invents values.
+        """
+        if self.controller.workspace is None:
+            for label in self.dashboard_kpis.values():
+                label.setText("—")
+            return
+        try:
+            current = self.dashboard_well_combo.currentData()
+            summary = self.controller.dashboard_summary(str(current or ""))
+        except Exception:  # noqa: BLE001 - dashboard must never break the window
+            for label in self.dashboard_kpis.values():
+                label.setText("unavailable")
+            return
+        # repopulate the well selector without retriggering the handler
+        with QSignalBlocker(self.dashboard_well_combo):
+            self.dashboard_well_combo.clear()
+            for w in summary.get("wells", []):
+                label = f"{w.get('name', '?')}"
+                if w.get("field_name"):
+                    label += f"  ({w['field_name']})"
+                self.dashboard_well_combo.addItem(label, w.get("well_id"))
+            idx = self.dashboard_well_combo.findData(summary.get("active_well_id"))
+            if idx >= 0:
+                self.dashboard_well_combo.setCurrentIndex(idx)
+        k = self.dashboard_kpis
+        ddr = summary.get("latest_ddr")
+        if ddr:
+            k["latest_ddr"].setText(
+                f"{ddr.get('report_number') or ddr.get('id', '?')} — {ddr.get('report_date', '?')} ({ddr.get('status', '?')})"
+            )
+            k["drilling_status"].setText(str(ddr.get("status") or "—"))
+        else:
+            k["latest_ddr"].setText("—")
+            k["drilling_status"].setText("no DDR yet")
+        k["open_npt"].setText(str(summary.get("open_npt_count", 0)))
+        k["ddr_count"].setText(str(summary.get("ddr_count", 0)))
+        programs = summary.get("programs", [])
+        k["programs"].setText(
+            "; ".join(f"{p['title']} rev {p['revision']} [{p['status']}]" for p in programs)
+            if programs
+            else "—"
+        )
+        procs = summary.get("procedures", [])
+        linked = sum(1 for p in procs if p["link"] == "LINKED")
+        stale = sum(1 for p in procs if p["link"] == "STALE")
+        k["procedures"].setText(
+            f"{len(procs)} total — {linked} LINKED, {stale} STALE" if procs else "—"
+        )
+        runs = summary.get("survey_runs", [])
+        k["survey"].setText(str(len(runs)) if runs else "—")
+        sections = summary.get("sections", [])
+        k["sections"].setText(str(len(sections)) if sections else "—")
+
+    def _dashboard_well_changed(self, _index: int) -> None:
+        self._refresh_dashboard()
 
     def _engineering_summary(self) -> str:
         """Source-backed engineering counts for the overview dashboard (read-only)."""
@@ -444,6 +530,131 @@ class MainWindow(QMainWindow):
             )
         except Exception:  # noqa: BLE001 - dashboard must never break the review view
             return ""
+
+    def _build_well_workspace_page(self) -> None:
+        """Phase 1.2: one well, all its sections and linked engineering records."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            QLabel(
+                "The well workspace groups every engineering record under one well identity. "
+                "Missing data is shown as —, never invented."
+            )
+        )
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Well"))
+        self.well_workspace_combo = QComboBox()
+        self.well_workspace_combo.currentIndexChanged.connect(self._well_workspace_changed)
+        controls.addWidget(self.well_workspace_combo, 1)
+        self.well_workspace_refresh = QPushButton("Refresh")
+        self.well_workspace_refresh.clicked.connect(self._refresh_well_workspace)
+        controls.addWidget(self.well_workspace_refresh)
+        layout.addLayout(controls)
+
+        sections_box = QGroupBox("Hole sections")
+        sections_layout = QVBoxLayout(sections_box)
+        self.well_sections_table, self.well_sections_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("sequence", "Seq", 50),
+                    ("name", "Section", 200),
+                    ("hole_size", "Hole size", 90),
+                    ("interval", "As-drilled interval", 150),
+                    ("casing_program", "Casing program", 200),
+                )
+            )
+        )
+        sections_layout.addWidget(self.well_sections_table)
+        layout.addWidget(sections_box)
+
+        links_box = QGroupBox("Linked engineering records")
+        links_layout = QFormLayout(links_box)
+        self.well_links: dict[str, QLabel] = {}
+        for key, title in (
+            ("programs", "Programs"),
+            ("procedures", "Procedures"),
+            ("ddrs", "Daily DDRs"),
+            ("npt", "Open NPT"),
+            ("surveys", "Survey runs"),
+        ):
+            label = QLabel("—")
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.well_links[key] = label
+            links_layout.addRow(title, label)
+        layout.addWidget(links_box)
+        self.pages.addWidget(page)
+
+    def _well_workspace_changed(self, _index: int) -> None:
+        self._refresh_well_workspace()
+
+    def _refresh_well_workspace(self) -> None:
+        """Render the well workspace from controller.dashboard_summary()."""
+        if self.controller.workspace is None:
+            return
+        try:
+            current = self.well_workspace_combo.currentData()
+            summary = self.controller.dashboard_summary(str(current or ""))
+        except Exception:  # noqa: BLE001 - page must never break the window
+            return
+        with QSignalBlocker(self.well_workspace_combo):
+            self.well_workspace_combo.clear()
+            for w in summary.get("wells", []):
+                label = str(w.get("name") or "?")
+                if w.get("field_name"):
+                    label += f"  ({w['field_name']})"
+                self.well_workspace_combo.addItem(label, w.get("well_id"))
+            idx = self.well_workspace_combo.findData(summary.get("active_well_id"))
+            if idx >= 0:
+                self.well_workspace_combo.setCurrentIndex(idx)
+        rows = []
+        for sec in summary.get("sections", []):
+            top, bottom = sec.get("top"), sec.get("bottom")
+            interval = "—"
+            if top and bottom:
+                interval = f"{top[0]} – {bottom[0]} {bottom[1]}"
+            elif top:
+                interval = f"from {top[0]} {top[1]}"
+            rows.append(
+                {
+                    "sequence": sec.get("sequence"),
+                    "name": sec.get("name"),
+                    "hole_size": (
+                        f"{sec['hole_size_in']} in" if sec.get("hole_size_in") is not None else "—"
+                    ),
+                    "interval": interval,
+                    "casing_program": sec.get("casing_program") or "—",
+                }
+            )
+        self.well_sections_model.set_rows(rows)
+        programs = summary.get("programs", [])
+        self.well_links["programs"].setText(
+            "; ".join(f"{p['title']} rev {p['revision']} [{p['status']}]" for p in programs)
+            if programs
+            else "—"
+        )
+        procs = summary.get("procedures", [])
+        self.well_links["procedures"].setText(
+            "; ".join(f"{p['title']} rev {p['revision']} [{p['link']}]" for p in procs)
+            if procs
+            else "—"
+        )
+        ddr = summary.get("latest_ddr")
+        ddr_count = summary.get("ddr_count", 0)
+        self.well_links["ddrs"].setText(
+            (
+                f"{ddr.get('report_number') or ddr.get('id')} — {ddr.get('report_date')} ({ddr.get('status')}); {ddr_count} total"
+            )
+            if ddr
+            else f"{ddr_count} reports"
+            if ddr_count
+            else "—"
+        )
+        self.well_links["npt"].setText(str(summary.get("open_npt_count", 0)))
+        runs = summary.get("survey_runs", [])
+        self.well_links["surveys"].setText(
+            "; ".join(f"{r['sha256'][:12]}…" for r in runs) if runs else "—"
+        )
 
     def _build_intake_page(self) -> None:
         """Persistent local file queue with a non-writing deterministic preview."""
@@ -1813,6 +2024,7 @@ class MainWindow(QMainWindow):
         self.records_model.set_records(review.records)
         self.history_model.set_records([record for record in review.records if not record.current])
         self._refresh_record_filters(review.records)
+        self._refresh_dashboard()
         self._set_evidence(review)
         self._set_conflicts(review.conflicts)
         self.relations_model.set_rows(review.relations)
@@ -2912,6 +3124,10 @@ class MainWindow(QMainWindow):
     def _navigation_changed(self, index: int) -> None:
         if 0 <= index < self.pages.count():
             self.pages.setCurrentIndex(index)
+            if _NAVIGATION[index] == "Overview":
+                self._refresh_dashboard()
+            if _NAVIGATION[index] == "Well Workspace":
+                self._refresh_well_workspace()
             if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 

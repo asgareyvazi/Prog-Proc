@@ -143,6 +143,129 @@ class ReviewController:
                 for row in rows
             ]
 
+    def dashboard_summary(self, well_id: str = "") -> dict[str, Any]:
+        """Operational dashboard data for the active workspace.
+
+        Every field is source-backed; missing data is reported as ``None`` (rendered
+        as "—"/"unavailable") — the dashboard never invents values.
+        """
+        from ..engineering.authoring import EngineeringAuthoringService
+        from ..engineering.repository import EngineeringRepository
+        from ..operations.service import OperationalService
+        from ..wells.repository import WellRepository
+
+        workspace = self._require_workspace()
+        wells = self.list_wells()
+        active = ""
+        if well_id:
+            active = self.resolve_well(well_id)
+        elif wells:
+            active = wells[0].well_id
+        summary: dict[str, Any] = {
+            "workspace_name": workspace.config.name,
+            "well_count": len(wells),
+            "wells": [w.__dict__ for w in wells],
+            "active_well_id": active,
+            "latest_ddr": None,
+            "open_npt_count": 0,
+            "sections": [],
+            "programs": [],
+            "procedures": [],
+            "survey_runs": [],
+            "intake_pending": 0,
+        }
+        with workspace.database.read_only() as session:
+            repo = WellRepository(session)
+            if active:
+                well = repo.get_well(active)
+                summary["active_well_name"] = str(well.name) if well else ""
+                summary["sections"] = [
+                    {
+                        "name": sec.name,
+                        "sequence": sec.sequence,
+                        "hole_size_in": sec.hole_size_in,
+                        "top": (
+                            [sec.top_depth_value, sec.top_depth_unit]
+                            if sec.top_depth_value is not None
+                            else None
+                        ),
+                        "bottom": (
+                            [sec.bottom_depth_value, sec.bottom_depth_unit]
+                            if sec.bottom_depth_value is not None
+                            else None
+                        ),
+                        "casing_program": sec.casing_program,
+                    }
+                    for sec in repo.list_sections(active)
+                ]
+            # latest DDR across the workspace (or active well)
+            from ..operations.ddr import DdrAuthoringService
+
+            ddr = DdrAuthoringService(workspace.database)
+            reports = ddr.list_reports(active, include_history=False) if active else []
+            summary["latest_ddr"] = reports[-1] if reports else None
+            summary["ddr_count"] = len(reports)
+            # open NPT (not closed) for the active well
+            ops = OperationalService.for_workspace(workspace)
+            npts = ops.list_npt(well_id=active, status="OPEN") if active else []
+            summary["open_npt_count"] = len(npts)
+            summary["npt_events"] = [
+                {
+                    "id": n.id,
+                    "category": n.category,
+                    "started_at": str(n.started_at) if n.started_at else None,
+                    "duration_hours": n.duration_hours,
+                    "status": n.status,
+                }
+                for n in npts[:20]
+            ]
+            # programs / procedures (current revisions)
+            eng_repo = EngineeringRepository(session)
+            eng = EngineeringAuthoringService(session)
+            programs = [
+                pr
+                for pr in eng_repo.list_programs()
+                if active == "" or pr.well_id in (None, "", active)
+            ]
+            summary["programs"] = [
+                {
+                    "id": pr.id,
+                    "title": pr.title,
+                    "revision": pr.revision,
+                    "status": pr.status,
+                    "well_id": pr.well_id,
+                }
+                for pr in programs[:20]
+            ]
+            procedures = eng_repo.list_procedures()
+            summary["procedures"] = [
+                {
+                    "id": pr.id,
+                    "title": pr.title,
+                    "revision": pr.revision,
+                    "status": pr.status,
+                    "link": eng.procedure_program_link(pr.id)["link_status"],
+                }
+                for pr in procedures[:20]
+            ]
+            # survey runs
+            from ..operations.repository import OperationsRepository
+
+            ops_repo = OperationsRepository(session)
+            runs = (
+                ops_repo.list_survey_runs(well_id=active) if active else ops_repo.list_survey_runs()
+            )
+            summary["survey_runs"] = [
+                {
+                    "id": r.id,
+                    "well_id": r.well_id,
+                    "sha256": r.sha256,
+                    "created_at": str(r.created_at),
+                }
+                for r in runs[:20]
+            ]
+        return summary
+
     def resolve_well(self, reference: str) -> str:
         """Resolve an id or name using the existing well repository path."""
         workspace = self._require_workspace()
