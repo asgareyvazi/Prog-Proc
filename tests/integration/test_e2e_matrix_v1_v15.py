@@ -353,7 +353,9 @@ def test_v10_npt_rollup_only_approved_method(workspace) -> None:
     )
 
     # exactly the two validated methods are approved; anything else is refused
-    assert frozenset({"npt.hours_rollup", "survey.minimum_curvature"}) == APPROVED_CALCULATION_METHODS
+    assert (
+        frozenset({"npt.hours_rollup", "survey.minimum_curvature"}) == APPROVED_CALCULATION_METHODS
+    )
     assert TRAJECTORY_METHOD_ID == "survey.minimum_curvature"
     service = EngineeringService.for_workspace(workspace)
     # A roll-up of nothing is refused honestly, not reported as zero hours.
