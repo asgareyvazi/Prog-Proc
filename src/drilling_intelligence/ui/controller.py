@@ -143,6 +143,117 @@ class ReviewController:
                 for row in rows
             ]
 
+    def module_connections(self, well_id: str = "") -> dict[str, Any]:
+        """The cross-module relationship map for one well (Phase 13).
+
+        Each entry names source module, target module, the relation and its status,
+        all read from registry rows - nothing is inferred. Used by the Well
+        Workspace 'Module connections' panel.
+        """
+        from ..engineering.repository import EngineeringRepository
+
+        workspace = self._require_workspace()
+        wells = self.list_wells()
+        active = self.resolve_well(well_id) if well_id else (wells[0].well_id if wells else "")
+        out: dict[str, Any] = {"active_well_id": active, "connections": []}
+        if not active:
+            return out
+        conns: list[dict[str, Any]] = []
+        summary = self.dashboard_summary(active)
+        ops_view = self.operations_overview(active)
+        with workspace.database.read_only() as session:
+            from ..engineering.authoring import EngineeringAuthoringService
+
+            eng = EngineeringAuthoringService(session)
+            programs = eng.repository.list_programs(well_id=active, include_superseded=True, limit=100)
+            for prog in programs:
+                conns.append(
+                    {
+                        "from": "well",
+                        "to": "program",
+                        "relation": f"well has program {prog.code or prog.id} rev {prog.revision}",
+                        "status": str(prog.status),
+                    }
+                )
+                linked = eng.program_linked_procedures(prog.id)
+                for entry in linked.get("linked_procedures", []):
+                    conns.append(
+                        {
+                            "from": "program",
+                            "to": "procedure",
+                            "relation": f"program rev {prog.revision} <- procedure {entry['code'] or entry['procedure_id'][:12]} rev {entry['revision']}",
+                            "status": entry["link_status"],
+                        }
+                    )
+                for entry in linked.get("stale_links", []):
+                    conns.append(
+                        {
+                            "from": "program",
+                            "to": "procedure",
+                            "relation": f"stale link: procedure {entry['code'] or entry['procedure_id'][:12]} rev {entry['revision']}",
+                            "status": entry["link_status"],
+                        }
+                    )
+            for sec in summary.get("sections", []):
+                conns.append(
+                    {
+                        "from": "well",
+                        "to": "section",
+                        "relation": f"well has section {sec.get('name')}",
+                        "status": "AS-DRILLED-OR-PLANNED-AS-STORED",
+                    }
+                )
+        ddr = summary.get("latest_ddr")
+        if ddr:
+            conns.append(
+                {
+                    "from": "ddr",
+                    "to": "well",
+                    "relation": f"latest DDR {ddr.get('report_number')} on well",
+                    "status": str(ddr.get("status")),
+                }
+            )
+        for row in ops_view.get("operations", [])[:50]:
+            conns.append(
+                {
+                    "from": "ddr/operations",
+                    "to": "well",
+                    "relation": f"operation {row.get('operation_type')} ({row.get('label') or row.get('id', '')[:12]})",
+                    "status": row.get("record_state") or "—",
+                }
+            )
+        if ops_view.get("npt"):
+            conns.append(
+                {
+                    "from": "npt",
+                    "to": "well",
+                    "relation": f"{len(ops_view['npt'])} NPT rows",
+                    "status": "AS-STORED",
+                }
+            )
+        rollup = ops_view.get("npt_rollup")
+        if rollup:
+            conns.append(
+                {
+                    "from": "npt",
+                    "to": "calculation",
+                    "relation": f"npt.hours_rollup v{rollup['method_version']} = {rollup['value']} {rollup['unit']}",
+                    "status": rollup["status"],
+                }
+            )
+        docs = self.documents_overview(active)
+        if docs.get("documents"):
+            conns.append(
+                {
+                    "from": "documents",
+                    "to": "well",
+                    "relation": f"{len(docs['documents'])} registered documents",
+                    "status": "REGISTERED",
+                }
+            )
+        out["connections"] = conns
+        return out
+
     def create_demo_workspace(self, root: str) -> dict[str, Any]:
         """Create a clearly-labelled SYNTHETIC demo workspace for trying the app.
 

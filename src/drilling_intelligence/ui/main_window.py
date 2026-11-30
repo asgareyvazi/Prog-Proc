@@ -629,6 +629,22 @@ class MainWindow(QMainWindow):
             self.well_links[key] = label
             links_layout.addRow(title, label)
         layout.addWidget(links_box)
+
+        conn_box = QGroupBox("Module connections (read from registry rows)")
+        conn_layout = QVBoxLayout(conn_box)
+        self.well_connections_table, self.well_connections_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("from", "From", 120),
+                    ("to", "To", 120),
+                    ("relation", "Relation", 420),
+                    ("status", "Status", 140),
+                )
+            )
+        )
+        conn_layout.addWidget(self.well_connections_table)
+        layout.addWidget(conn_box)
         self.pages.addWidget(page)
 
     def _well_workspace_changed(self, _index: int) -> None:
@@ -701,6 +717,11 @@ class MainWindow(QMainWindow):
         self.well_links["surveys"].setText(
             "; ".join(f"{r['sha256'][:12]}…" for r in runs) if runs else "—"
         )
+        try:
+            connections = self.controller.module_connections(summary.get("active_well_id") or "")
+            self.well_connections_model.set_rows(connections.get("connections", []))
+        except Exception:  # noqa: BLE001 - panel degrades, never crashes the page
+            self.well_connections_model.set_rows([])
 
     def _build_intake_page(self) -> None:
         """Persistent local file queue with a non-writing deterministic preview."""
