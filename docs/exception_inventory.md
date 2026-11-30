@@ -131,10 +131,11 @@ to be found by somebody else.
 | `src/drilling_intelligence/ui/main_window.py` | 936 | `Exception` | reported | page must never break the window |
 | `src/drilling_intelligence/ui/main_window.py` | 1181 | `Exception` | suppressed | page must never break the window |
 | `src/drilling_intelligence/ui/main_window.py` | 1271 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1762 | `Exception` | reported | # preserve a visible UI boundary for all open failures |
-| `src/drilling_intelligence/ui/main_window.py` | 2385 | `Exception` | reported | export must not crash the window |
-| `src/drilling_intelligence/ui/main_window.py` | 3634 | `Exception` | reported | keep selection/read rendering usable |
-| `src/drilling_intelligence/ui/main_window.py` | 3827 | `Exception` | reported | preserve read-side selection on capability errors |
+| `src/drilling_intelligence/ui/main_window.py` | 1756 | `Exception` | suppressed | panel degrades silently, never crashes the page |
+| `src/drilling_intelligence/ui/main_window.py` | 1805 | `Exception` | reported | # preserve a visible UI boundary for all open failures |
+| `src/drilling_intelligence/ui/main_window.py` | 2428 | `Exception` | reported | export must not crash the window |
+| `src/drilling_intelligence/ui/main_window.py` | 3679 | `Exception` | reported | keep selection/read rendering usable |
+| `src/drilling_intelligence/ui/main_window.py` | 3872 | `Exception` | reported | preserve read-side selection on capability errors |
 | `src/drilling_intelligence/ui/survey_page.py` | 167 | `Exception` | reported | surfaced non-modally |
 | `src/drilling_intelligence/ui/worker.py` | 70 | `Exception` | reported | thread boundary reports failures without hiding them |
 | `src/drilling_intelligence/ui/worker.py` | 130 | `Exception` | reported | report unexpected worker failures to the UI |
@@ -166,4 +167,4 @@ to be found by somebody else.
 | --- | --- |
 | re-raised | 18 |
 | reported | 99 |
-| suppressed | 34 |
+| suppressed | 35 |

@@ -1703,6 +1703,29 @@ class MainWindow(QMainWindow):
         execute_layout.addWidget(self.calculation_result_label)
         layout.addWidget(execute_box)
 
+        gate_box = QGroupBox("Execution gate policy")
+        gate_layout = QVBoxLayout(gate_box)
+        self.calculation_gate_banner = QLabel(
+            "Only npt.hours_rollup V1 is executable from this app. Every other calculation "
+            "method is OWNER-GATED: the service gate refuses it before any input is read. "
+            "Recorded calculations are listed read-only below."
+        )
+        self.calculation_gate_banner.setWordWrap(True)
+        gate_layout.addWidget(self.calculation_gate_banner)
+        self.calculation_gate_table, self.calculation_gate_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("method_id", "Method", 200),
+                    ("versions", "Versions", 120),
+                    ("records", "Records", 90),
+                    ("gate", "Execution gate", 160),
+                )
+            )
+        )
+        gate_layout.addWidget(self.calculation_gate_table)
+        layout.addWidget(gate_box)
+
         self.calculations_table, self.calculations_model = self._new_table(
             tuple(
                 TableColumn(key, title, width)
@@ -1723,6 +1746,26 @@ class MainWindow(QMainWindow):
         )
         layout.addWidget(self.calculations_table)
         self.pages.addWidget(page)
+
+    def _refresh_calculation_gates(self) -> None:
+        """Render the method execution-gate table from controller.calculations_overview()."""
+        if self.controller.workspace is None:
+            return
+        try:
+            overview = self.controller.calculations_overview("")
+        except Exception:  # noqa: BLE001 - panel degrades silently, never crashes the page
+            return
+        rows = []
+        for m in overview.get("methods", []):
+            rows.append(
+                {
+                    "method_id": m.get("method_id"),
+                    "versions": ", ".join(m.get("versions", [])),
+                    "records": m.get("records"),
+                    "gate": m.get("gate"),
+                }
+            )
+        self.calculation_gate_model.set_rows(rows)
 
     def _build_history_page(self) -> None:
         page = QWidget()
@@ -3563,6 +3606,8 @@ class MainWindow(QMainWindow):
                 self._refresh_engineering_modules()
             if _NAVIGATION[index] == "Planning & Offsets":
                 self._refresh_planning()
+            if _NAVIGATION[index] == "Calculations":
+                self._refresh_calculation_gates()
             if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 

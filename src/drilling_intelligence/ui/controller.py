@@ -143,6 +143,66 @@ class ReviewController:
                 for row in rows
             ]
 
+    def calculations_overview(self, well_id: str = "") -> dict[str, Any]:
+        """Calculation records for one well with their execution gate.
+
+        ``npt.hours_rollup`` V1 is the sole EXECUTABLE method; every other method id
+        is OWNER-GATED (refused by the service gate before any input is read).
+        """
+        from ..engineering.repository import EngineeringRepository
+        from ..engineering.service import APPROVED_CALCULATION_METHODS, NPT_ROLLUP_METHOD_ID
+
+        workspace = self._require_workspace()
+        wells = self.list_wells()
+        active = self.resolve_well(well_id) if well_id else (wells[0].well_id if wells else "")
+        out: dict[str, Any] = {
+            "active_well_id": active,
+            "wells": [w.__dict__ for w in wells],
+            "methods": [],
+            "records": [],
+        }
+        if not active:
+            return out
+        with workspace.database.read_only() as session:
+            calcs = EngineeringRepository(session).calculations_for(well_id=active, limit=500)
+        by_method: dict[str, dict[str, Any]] = {}
+        for c in calcs:
+            mid = str(c.method_id)
+            entry = by_method.setdefault(
+                mid,
+                {
+                    "method_id": mid,
+                    "versions": set(),
+                    "records": 0,
+                    "gate": (
+                        "EXECUTABLE (V1)" if mid in APPROVED_CALCULATION_METHODS else "OWNER-GATED"
+                    ),
+                },
+            )
+            entry["versions"].add(str(c.method_version))
+            entry["records"] += 1
+            outputs = c.outputs or {}
+            out["records"].append(
+                {
+                    "id": c.id,
+                    "method_id": mid,
+                    "method_version": str(c.method_version),
+                    "status": str(c.status),
+                    "outputs": str(outputs)[:200],
+                }
+            )
+        out["methods"] = [
+            {
+                "method_id": k,
+                "versions": sorted(v["versions"]),
+                "records": v["records"],
+                "gate": v["gate"],
+            }
+            for k, v in sorted(by_method.items())
+        ]
+        out["sole_executable"] = NPT_ROLLUP_METHOD_ID
+        return out
+
     def planning_overview(self, well_id: str = "") -> dict[str, Any]:
         """Plan-vs-actual rows plus offset wells (same field) for one well.
 
