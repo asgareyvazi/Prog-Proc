@@ -116,6 +116,8 @@ _NAVIGATION = (
     "Engineering Modules",
     "Planning & Offsets",
     "Analytics",
+    "Document Center",
+    "Search",
     "Decision",
     "Comparison",
     "Report",
@@ -363,6 +365,8 @@ class MainWindow(QMainWindow):
         self._build_engineering_modules_page()
         self._build_planning_page()
         self._build_analytics_page()
+        self._build_document_center_page()
+        self._build_search_page()
         self._build_decision_page()
         self._build_comparison_page()
         self._build_report_page()
@@ -1385,6 +1389,145 @@ class MainWindow(QMainWindow):
             self.analytics_rollup_label.setText("NPT roll-up (V1 record): — (none computed yet)")
         self.analytics_npt_model.set_rows(ops.get("npt", []))
         self.analytics_plan_model.set_rows(planning.get("plan_actual", []))
+
+    def _build_document_center_page(self) -> None:
+        """Phase 9a: document center - registered documents and registry counts."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            QLabel(
+                "Registered source documents (registry rows as stored, hashes truncated for "
+                "display). Filter to one well or list the whole workspace."
+            )
+        )
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Well"))
+        self.docs_well_combo = QComboBox()
+        self.docs_well_combo.currentIndexChanged.connect(self._docs_well_changed)
+        controls.addWidget(self.docs_well_combo, 1)
+        self.docs_refresh_button = QPushButton("Refresh")
+        self.docs_refresh_button.clicked.connect(self._refresh_documents)
+        controls.addWidget(self.docs_refresh_button)
+        layout.addLayout(controls)
+        self.docs_counts_label = QLabel("Counts: —")
+        self.docs_counts_label.setWordWrap(True)
+        layout.addWidget(self.docs_counts_label)
+        self.docs_table, self.docs_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("filename", "Filename", 280),
+                    ("classification", "Classification", 160),
+                    ("processing_status", "Processing", 140),
+                    ("well_id", "Well ID", 240),
+                    ("sha256", "SHA-256 (16)", 150),
+                )
+            )
+        )
+        layout.addWidget(self.docs_table)
+        self.pages.addWidget(page)
+
+    def _docs_well_changed(self, _index: int) -> None:
+        self._refresh_documents()
+
+    def _refresh_documents(self) -> None:
+        if self.controller.workspace is None:
+            return
+        try:
+            current = self.docs_well_combo.currentData()
+            overview = self.controller.documents_overview(str(current or ""))
+        except Exception:  # noqa: BLE001 - page must never break the window
+            return
+        with QSignalBlocker(self.docs_well_combo):
+            self.docs_well_combo.clear()
+            self.docs_well_combo.addItem("(all wells)", "")
+            for w in overview.get("wells", []):
+                self.docs_well_combo.addItem(str(w.get("name") or "?"), w.get("well_id"))
+            idx = self.docs_well_combo.findData(overview.get("active_well_id"))
+            if idx >= 0:
+                self.docs_well_combo.setCurrentIndex(idx)
+        counts = overview.get("counts", {})
+        self.docs_counts_label.setText(
+            "Counts: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
+            if counts
+            else "Counts: —"
+        )
+        self.docs_model.set_rows(overview.get("documents", []))
+
+    def _build_search_page(self) -> None:
+        """Phase 9b: cross-module search with citations (SearchService)."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            QLabel(
+                "Cross-module search over indexed workspace content. Every hit carries its "
+                "citation; nothing is answered without one."
+            )
+        )
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Well"))
+        self.search_well_combo = QComboBox()
+        self.search_well_combo.currentIndexChanged.connect(self._search_well_changed)
+        controls.addWidget(self.search_well_combo, 1)
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Search query…")
+        self.search_input.returnPressed.connect(self._run_search)
+        controls.addWidget(self.search_input, 1)
+        self.search_button = QPushButton("Search")
+        self.search_button.clicked.connect(self._run_search)
+        controls.addWidget(self.search_button)
+        layout.addLayout(controls)
+        self.search_status_label = QLabel("No search run yet.")
+        self.search_status_label.setWordWrap(True)
+        layout.addWidget(self.search_status_label)
+        self.search_table, self.search_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("kind", "Kind", 130),
+                    ("score", "Score", 70),
+                    ("snippet", "Snippet", 380),
+                    ("citation", "Citation", 220),
+                )
+            )
+        )
+        layout.addWidget(self.search_table)
+        self.pages.addWidget(page)
+
+    def _search_well_changed(self, _index: int) -> None:
+        self._refresh_search_wells()
+
+    def _refresh_search_wells(self) -> None:
+        if self.controller.workspace is None:
+            return
+        try:
+            wells = self.controller.list_wells()
+        except Exception:  # noqa: BLE001
+            return
+        with QSignalBlocker(self.search_well_combo):
+            self.search_well_combo.clear()
+            self.search_well_combo.addItem("(all wells)", "")
+            for w in wells:
+                self.search_well_combo.addItem(w.name, w.well_id)
+
+    def _run_search(self) -> None:
+        if self.controller.workspace is None:
+            return
+        query = self.search_input.text()
+        well_id = str(self.search_well_combo.currentData() or "")
+        try:
+            result = self.controller.search_workspace(query, well_id)
+        except Exception as exc:  # noqa: BLE001 - surfaced, not swallowed
+            self.search_status_label.setText(f"Search failed: {exc}")
+            return
+        if not result.get("query"):
+            self.search_status_label.setText("Enter a query.")
+            return
+        self.search_status_label.setText(
+            f"Query {result['query']!r}: {result['total']} hits "
+            f"(mode={result['mode']}, fts={result['fts_used']}, truncated={result['truncated']})"
+        )
+        self.search_model.set_rows(result.get("results", []))
 
     def _build_decision_page(self) -> None:
         """The decision pack, rendered exactly as the service returned it.
@@ -3713,6 +3856,10 @@ class MainWindow(QMainWindow):
                 self._refresh_calculation_gates()
             if _NAVIGATION[index] == "Analytics":
                 self._refresh_analytics()
+            if _NAVIGATION[index] == "Document Center":
+                self._refresh_documents()
+            if _NAVIGATION[index] == "Search":
+                self._refresh_search_wells()
             if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 

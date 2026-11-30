@@ -125,18 +125,21 @@ to be found by somebody else.
 | `src/drilling_intelligence/ui/batch_import_page.py` | 357 | `Exception` | re-raised |  |
 | `src/drilling_intelligence/ui/controller.py` | 105 | `Exception` | re-raised |  |
 | `src/drilling_intelligence/ui/lifetime.py` | 1064 | `Exception` | reported | any release failure must still exit 4 |
-| `src/drilling_intelligence/ui/main_window.py` | 465 | `Exception` | reported | dashboard must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 540 | `Exception` | suppressed | dashboard must never break the review view |
-| `src/drilling_intelligence/ui/main_window.py` | 607 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 938 | `Exception` | reported | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1183 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1273 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1366 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1859 | `Exception` | suppressed | panel degrades silently, never crashes the page |
-| `src/drilling_intelligence/ui/main_window.py` | 1908 | `Exception` | reported | # preserve a visible UI boundary for all open failures |
-| `src/drilling_intelligence/ui/main_window.py` | 2531 | `Exception` | reported | export must not crash the window |
-| `src/drilling_intelligence/ui/main_window.py` | 3784 | `Exception` | reported | keep selection/read rendering usable |
-| `src/drilling_intelligence/ui/main_window.py` | 3977 | `Exception` | reported | preserve read-side selection on capability errors |
+| `src/drilling_intelligence/ui/main_window.py` | 469 | `Exception` | reported | dashboard must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 544 | `Exception` | suppressed | dashboard must never break the review view |
+| `src/drilling_intelligence/ui/main_window.py` | 611 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 942 | `Exception` | reported | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1187 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1277 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1370 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1439 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1505 | `Exception` | suppressed | noqa marker |
+| `src/drilling_intelligence/ui/main_window.py` | 1520 | `Exception` | reported | surfaced, not swallowed |
+| `src/drilling_intelligence/ui/main_window.py` | 2002 | `Exception` | suppressed | panel degrades silently, never crashes the page |
+| `src/drilling_intelligence/ui/main_window.py` | 2051 | `Exception` | reported | # preserve a visible UI boundary for all open failures |
+| `src/drilling_intelligence/ui/main_window.py` | 2674 | `Exception` | reported | export must not crash the window |
+| `src/drilling_intelligence/ui/main_window.py` | 3931 | `Exception` | reported | keep selection/read rendering usable |
+| `src/drilling_intelligence/ui/main_window.py` | 4124 | `Exception` | reported | preserve read-side selection on capability errors |
 | `src/drilling_intelligence/ui/survey_page.py` | 167 | `Exception` | reported | surfaced non-modally |
 | `src/drilling_intelligence/ui/worker.py` | 70 | `Exception` | reported | thread boundary reports failures without hiding them |
 | `src/drilling_intelligence/ui/worker.py` | 130 | `Exception` | reported | report unexpected worker failures to the UI |
@@ -167,5 +170,5 @@ to be found by somebody else.
 | kind | count |
 | --- | --- |
 | re-raised | 18 |
-| reported | 99 |
-| suppressed | 36 |
+| reported | 100 |
+| suppressed | 38 |

@@ -143,6 +143,67 @@ class ReviewController:
                 for row in rows
             ]
 
+    def documents_overview(self, well_id: str = "") -> dict[str, Any]:
+        """Registered documents (and per-well filter) exactly as stored in the registry."""
+        from ..documents.repository import DocumentRepository
+
+        workspace = self._require_workspace()
+        wells = self.list_wells()
+        active = self.resolve_well(well_id) if well_id else (wells[0].well_id if wells else "")
+        out: dict[str, Any] = {
+            "active_well_id": active,
+            "wells": [w.__dict__ for w in wells],
+            "documents": [],
+            "counts": {},
+        }
+        with workspace.database.read_only() as session:
+            repo = DocumentRepository(session)
+            out["counts"] = repo.counts()
+            docs = repo.list_documents(well_id=active or None, limit=500)
+        out["documents"] = [
+            {
+                "id": d.id,
+                "filename": d.filename,
+                "classification": str(getattr(d, "classification", "") or ""),
+                "processing_status": str(getattr(d, "processing_status", "") or ""),
+                "well_id": d.well_id,
+                "sha256": str(getattr(d, "sha256", "") or "")[:16],
+            }
+            for d in docs
+        ]
+        return out
+
+    def search_workspace(self, query: str, well_id: str = "") -> dict[str, Any]:
+        """Cross-module search via SearchService; results carry their citations."""
+        from ..search.service import SearchService
+
+        workspace = self._require_workspace()
+        wells = self.list_wells()
+        active = self.resolve_well(well_id) if well_id else (wells[0].well_id if wells else "")
+        query = str(query or "").strip()
+        if not query:
+            return {"query": "", "results": [], "total": 0, "mode": "", "fts_used": False}
+        service = SearchService.for_workspace(workspace)
+        response = service.search(query, well_id=active or None, limit=50)
+        return {
+            "query": response.query,
+            "mode": response.mode,
+            "fts_used": response.fts_used,
+            "truncated": response.truncated,
+            "total": len(response.results),
+            "results": [
+                {
+                    "kind": r.kind,
+                    "score": round(float(r.score), 4),
+                    "snippet": (r.snippet or r.text or "")[:300],
+                    "citation": r.citation,
+                    "document_id": r.document_id,
+                    "version_id": r.version_id,
+                }
+                for r in response.results
+            ],
+        }
+
     def calculations_overview(self, well_id: str = "") -> dict[str, Any]:
         """Calculation records for one well with their execution gate.
 
