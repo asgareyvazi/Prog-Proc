@@ -53,4 +53,7 @@ QT_QPA_PLATFORM=offscreen python -m drilling_intelligence.cli.app   # یا لا�
 ```
 
 ## I. Evidence مخزن و CI
-- SHA نهایی:Tip شاخه پس از push این گزارش؛ Linux/Windows CI روی exact final SHA — run IDها در commit پایانی/گزارش به‌روز می‌شوند.
+- SHA نهایی شاخه (final/remote): `0fd94f10f2fa83eea96cdf114fc87dc4ee4be50a` (remote == local، worktree تمیز).
+- main دست‌نخورده: `85122e1a98087db4495b820a9a0ffae9009b7819`.
+- CI روی exact final SHA — Linux run **46431188151** = success، Windows run **46431188275** = success (۳۰/۳۰ check success؛ یک مورد optional skipped). به‌علاوه run cancelled میانی (`46431158859`/`46431158682`) مربوط به push میانی هستند و روی SHA نهایی green شده‌اند.
+- SHAهای میانی این مأموریت: `0cf3e1e` (Phase 0)، `180cd76` (Phase 5 core)، `3560f5e` (Phase 3)، `29e1554` (Phase 15 + repair)، `56378d3` (lint)، `a6673c5` (report/capability)، `8c202a2`+`0fd94f1` (e2e assertion به‌روزرسانی + format).
