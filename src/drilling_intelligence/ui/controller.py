@@ -255,14 +255,19 @@ class ReviewController:
         return out
 
     def create_demo_workspace(self, root: str) -> dict[str, Any]:
-        """Create a clearly-labelled SYNTHETIC demo workspace for trying the app.
+        """Create a clearly-labelled SYNTHETIC demo project for trying the app.
 
-        Every row is marked synthetic in name/notes/provenance. No real
-        engineering values are supplied: the demo program uses the structure-only
-        17-section template, the procedure is generated from it, the DDR draft
-        and NPT row carry SYNTHETIC wording.
+        Two SYNTHETIC wells (one vertical, one deviated with survey stations), hole
+        sections, a structure-only 17-section program, a generated linked procedure,
+        DRAFT DDRs, NPT, BHA/bit/mud/casing/cement/well-control/HSE records, and a
+        persisted minimum-curvature trajectory calculation. Every record is labelled
+        synthetic; no real engineering values are supplied beyond internally
+        consistent demo geometry.
         """
+        from datetime import datetime, timedelta, timezone
+
         from ..config import Settings
+        from ..core.ids import new_id
         from ..wells.workspace import Workspace
 
         root_path = Path(root)
@@ -270,14 +275,29 @@ class ReviewController:
         config_path = root_path / "settings.toml"
         if not config_path.exists():
             config_path.write_text(
-                '[workspace]\nname = "SYNTHETIC DEMO WORKSPACE (not real data)"\n', encoding="utf-8"
+                '[workspace]\nname = "SYNTHETIC DEMO WORKSPACE (not real data)"\n',
+                encoding="utf-8",
             )
         settings = Settings.load(config_path)
         ws = Workspace.create(
             root_path / "workspace", settings, name="SYNTHETIC DEMO (not real data)"
         )
-        demo = {"synthetic": True, "label": "SYNTHETIC DEMO WORKSPACE - not real data"}
+        base = datetime(2026, 1, 5, 6, 0, tzinfo=timezone.utc)
+        syn = {"synthetic": True, "note": "SYNTHETIC demo record - not real data"}
+
         with ws.database.unit_of_work() as session:
+            from ..database.models import (
+                BhaComponent,
+                BhaReport,
+                BitRecord,
+                CasingRun,
+                CementJob,
+                HseIncident,
+                MudReport,
+                SurveyRun,
+                SurveyStation,
+                WellControlEvent,
+            )
             from ..engineering.authoring import EngineeringAuthoringService
             from ..engineering.templates import create_from_template
             from ..operations.repository import OperationsRepository
@@ -287,28 +307,48 @@ class ReviewController:
             company = repo.get_or_create_company("SYNTHETIC Demo Co", code="SYN-DEMO")
             project = repo.get_or_create_project("SYNTHETIC Demo Project", company=company)
             field = repo.get_or_create_field("SYNTHETIC Demo Field", project=project)
-            well = repo.create_well(
-                "SYNTHETIC-DEMO-1",
+
+            # -- two synthetic wells: vertical + deviated -----------------------
+            well_v = repo.create_well(
+                "SYNTHETIC-DEMO-VERT-1",
                 project_id=project.id,
                 field_id=field.id,
-                notes="SYNTHETIC DEMO WELL - not real data",
-                attributes={"synthetic": True},
+                notes="SYNTHETIC DEMO WELL (vertical) - not real data",
+                attributes={**syn},
             )
-            for seq, (name, hole) in enumerate(
+            well_d = repo.create_well(
+                "SYNTHETIC-DEMO-DEV-1",
+                project_id=project.id,
+                field_id=field.id,
+                well_type="directional",
+                trajectory_type="build-and-hold",
+                notes="SYNTHETIC DEMO WELL (deviated) - not real data",
+                attributes={**syn},
+            )
+            for well, sizes in (
                 (
-                    ("SYNTHETIC 17 1/2 in", 17.5),
-                    ("SYNTHETIC 12 1/4 in", 12.25),
-                    ("SYNTHETIC 8 1/2 in", 8.5),
+                    well_v,
+                    [
+                        ("SYNTHETIC 17 1/2 in", 17.5),
+                        ("SYNTHETIC 12 1/4 in", 12.25),
+                        ("SYNTHETIC 8 1/2 in", 8.5),
+                    ],
                 ),
-                start=1,
+                (
+                    well_d,
+                    [
+                        ("SYNTHETIC 17 1/2 in", 17.5),
+                        ("SYNTHETIC 12 1/4 in", 12.25),
+                        ("SYNTHETIC 8 1/2 in", 8.5),
+                    ],
+                ),
             ):
-                repo.get_or_create_section(
-                    well,
-                    name,
-                    sequence=seq,
-                    hole_size_in=hole,
-                    attributes={"synthetic": True},
-                )
+                for seq, (name, hole) in enumerate(sizes, start=1):
+                    repo.get_or_create_section(
+                        well, name, sequence=seq, hole_size_in=hole, attributes={**syn}
+                    )
+
+            # -- program + generated linked procedure ---------------------------
             svc = EngineeringAuthoringService(session)
             program = create_from_template(
                 svc,
@@ -318,7 +358,7 @@ class ReviewController:
                     "title": "SYNTHETIC demo program (not real data)",
                     "code": "SYN-DEMO-DRP",
                     "author": "synthetic-demo",
-                    "well_id": well.id,
+                    "well_id": well_d.id,
                 },
             )
             procedure = svc.generate_procedure_from_program(
@@ -327,35 +367,235 @@ class ReviewController:
                 code="SYN-DEMO-PROC",
                 created_by="synthetic-demo",
             )
-            OperationsRepository(session).record_npt(
-                well_id=well.id,
-                category="SYNTHETIC",
+
+            ops_repo = OperationsRepository(session)
+            # -- DDR-adjacent operations + NPT ----------------------------------
+            for i, (label, hours) in enumerate(
+                (("SYNTHETIC drill 12 1/4 in section", None), ("SYNTHETIC wait on weather", 2.5)),
+                start=1,
+            ):
+                ops_repo.record_operation(
+                    well_id=well_d.id,
+                    operation_type="DRILLING" if i == 1 else "NPT",
+                    label=label,
+                    started_at=base + timedelta(hours=2 * i),
+                    ended_at=base + timedelta(hours=2 * i + 1),
+                    provenance=[{**syn}],
+                )
+            ops_repo.record_npt(
+                well_id=well_d.id,
+                category="WEATHER",
                 description="SYNTHETIC demo NPT entry - not real data",
-                duration_hours=1.0,
+                started_at=base + timedelta(hours=4),
+                duration_hours=2.5,
                 duration_basis="STATED",
-                provenance=[{"synthetic": True, "note": "seeded by demo workspace"}],
+                provenance=[{**syn}],
             )
-        # the DDR service opens its own unit of work, so it runs after the seed commits
+
+            # -- survey run + stations on the deviated well (consistent geometry)
+            run = SurveyRun(
+                id=new_id("sur"),
+                well_id=well_d.id,
+                run_label="SYNTHETIC survey run 1",
+                survey_tool="SYNTHETIC MWD",
+                survey_date=base.date(),
+                station_count=5,
+                md_unit="m",
+                is_current=True,
+                provenance=[{**syn}],
+            )
+            session.add(run)
+            session.flush()
+            stations = [
+                (0.0, 0.0, 0.0),
+                (500.0, 0.0, 0.0),
+                (1000.0, 15.0, 90.0),
+                (1500.0, 30.0, 90.0),
+                (2000.0, 30.0, 90.0),
+            ]
+            for seq, (md, inc, az) in enumerate(stations, start=1):
+                session.add(
+                    SurveyStation(
+                        id=new_id("stn"),
+                        survey_run_id=run.id,
+                        well_id=well_d.id,
+                        sequence=seq,
+                        md_value=md,
+                        md_unit="m",
+                        inclination_value=inc,
+                        inclination_unit="deg",
+                        azimuth_value=az,
+                        azimuth_unit="deg",
+                        is_current=True,
+                        provenance=[{**syn}],
+                    )
+                )
+            session.flush()
+
+            # -- hardware / fluids / integrity records (synthetic) --------------
+            bha = BhaReport(
+                id=new_id("bha"),
+                well_id=well_d.id,
+                bha_number=1,
+                report_date=base.date(),
+                assembly_description="SYNTHETIC demo BHA - not real data",
+                component_count=2,
+                is_current=True,
+                provenance=[{**syn}],
+            )
+            session.add(bha)
+            session.flush()
+            for seq, (ctype, od) in enumerate(
+                (("drill_collar", 8.0), ("stabilizer", 12.0)), start=1
+            ):
+                session.add(
+                    BhaComponent(
+                        id=new_id("cmp"),
+                        bha_report_id=bha.id,
+                        well_id=well_d.id,
+                        sequence=seq,
+                        component_type=ctype,
+                        od_value=od,
+                        od_unit="in",
+                        length_value=9.0,
+                        length_unit="m",
+                        is_current=True,
+                        provenance=[{**syn}],
+                    )
+                )
+            session.add(
+                BitRecord(
+                    id=new_id("bit"),
+                    well_id=well_d.id,
+                    bha_report_id=bha.id,
+                    bit_number=1,
+                    run_number=1,
+                    manufacturer="SYNTHETIC",
+                    model="DEMO-PDC",
+                    bit_type="PDC",
+                    iadc_code="S123",
+                    size_value=12.25,
+                    size_unit="in",
+                    is_current=True,
+                    provenance=[{**syn}],
+                )
+            )
+            session.add(
+                MudReport(
+                    id=new_id("mud"),
+                    well_id=well_d.id,
+                    report_date=base.date(),
+                    report_number="SYN-MUD-001",
+                    depth_md_value=1000.0,
+                    depth_md_unit="m",
+                    is_current=True,
+                    provenance=[{**syn}],
+                )
+            )
+            casing = CasingRun(
+                id=new_id("csg"),
+                well_id=well_d.id,
+                string_label="SYNTHETIC 13 3/8 in surface",
+                string_type="surface",
+                size_value=13.375,
+                size_unit="in",
+                weight_value=68.0,
+                weight_unit="lb/ft",
+                grade="SYNTHETIC-J55",
+                connection="SYNTHETIC-BTC",
+                run_date=base.date(),
+                is_current=True,
+                provenance=[{**syn}],
+            )
+            session.add(casing)
+            session.flush()
+            session.add(
+                CementJob(
+                    id=new_id("cem"),
+                    well_id=well_d.id,
+                    casing_run_id=casing.id,
+                    job_label="SYNTHETIC surface cement job",
+                    job_type="primary",
+                    job_date=base.date(),
+                    lead_slurry="SYNTHETIC lead 1.9 sg",
+                    tail_slurry="SYNTHETIC tail 1.9 sg",
+                    is_current=True,
+                    provenance=[{**syn}],
+                )
+            )
+            session.add(
+                WellControlEvent(
+                    id=new_id("wc"),
+                    well_id=well_d.id,
+                    event_label="SYNTHETIC BOP function test",
+                    event_type="TEST",
+                    description="SYNTHETIC demo well-control record - not real data",
+                    occurred_at=base,
+                    severity="NONE",
+                    is_current=True,
+                    provenance=[{**syn}],
+                )
+            )
+            session.add(
+                HseIncident(
+                    id=new_id("hse"),
+                    well_id=well_d.id,
+                    incident_reference="SYN-HSE-001",
+                    incident_type="OBSERVATION",
+                    description="SYNTHETIC demo HSE observation - not real data",
+                    occurred_at=base,
+                    severity="LOW",
+                    is_current=True,
+                    provenance=[{**syn}],
+                )
+            )
+
+        # DDR drafts (own unit of work, after the seed commits)
         from ..operations.ddr import DdrAuthoringService
 
-        DdrAuthoringService(ws.database).create_draft(
-            well_id=well.id,
-            report_date="2026-01-05",
-            report_number="SYN-DEMO-001",
-            shift="day",
-            summary="SYNTHETIC demo daily report - not real data.",
-            activities=[],
-            actor="synthetic-demo",
-            reason="seed synthetic demo workspace",
+        ddr = DdrAuthoringService(ws.database)
+        for well, num in ((well_v, "SYN-DEMO-001"), (well_d, "SYN-DEMO-002")):
+            ddr.create_draft(
+                well_id=well.id,
+                report_date="2026-01-05",
+                report_number=num,
+                shift="day",
+                summary="SYNTHETIC demo daily report - not real data.",
+                activities=[],
+                actor="synthetic-demo",
+                reason="seed synthetic demo workspace",
+            )
+
+        # persisted trajectory calculation on the deviated well's stations
+        from ..engineering.service import EngineeringService
+
+        svc2 = EngineeringService.for_workspace(ws)
+        svc2.record_trajectory_calculation(
+            well_id=well_d.id,
+            stations=[
+                {
+                    "md": md,
+                    "md_unit": "m",
+                    "inclination_deg": inc,
+                    "azimuth_deg": az,
+                    "source_reference": f"survey_run:{run.id}",
+                }
+                for md, inc, az in stations
+            ],
+            north_reference="grid",
+            datum="SYNTHETIC-DATUM",
+            survey_run_id=run.id,
+            created_by="synthetic-demo",
         )
         return {
             "root": str(root_path),
             "workspace": str(root_path / "workspace"),
-            "well_id": well.id,
-            "well_name": well.name,
+            "wells": [well_v.id, well_d.id],
             "program_id": program.id,
             "procedure_id": procedure.id,
-            **demo,
+            "survey_run_id": run.id,
+            "synthetic": True,
+            "label": "SYNTHETIC DEMO WORKSPACE - not real data",
         }
 
     def export_workspace_summary(self, path: str, well_id: str = "") -> dict[str, Any]:
@@ -909,7 +1149,10 @@ class ReviewController:
                 {
                     "id": r.id,
                     "well_id": r.well_id,
-                    "sha256": r.sha256,
+                    "run_label": getattr(r, "run_label", ""),
+                    "survey_date": str(getattr(r, "survey_date", "") or ""),
+                    "station_count": getattr(r, "station_count", None),
+                    "source_version": getattr(r, "document_version_id", "") or "",
                     "created_at": str(r.created_at),
                 }
                 for r in runs[:20]

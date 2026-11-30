@@ -717,7 +717,12 @@ class MainWindow(QMainWindow):
         self.well_links["npt"].setText(str(summary.get("open_npt_count", 0)))
         runs = summary.get("survey_runs", [])
         self.well_links["surveys"].setText(
-            "; ".join(f"{r['sha256'][:12]}…" for r in runs) if runs else "—"
+            "; ".join(
+                f"{r.get('run_label') or r.get('id', '')[:12]} ({r.get('station_count', '?')} st)"
+                for r in runs
+            )
+            if runs
+            else "—"
         )
         try:
             connections = self.controller.module_connections(summary.get("active_well_id") or "")
