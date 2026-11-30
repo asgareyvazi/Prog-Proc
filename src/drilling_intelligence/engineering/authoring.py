@@ -918,6 +918,147 @@ class EngineeringAuthoringService:
             "engineering_significance_assessed": False,
         }
 
+    def generate_procedure_from_program(
+        self,
+        program_id: str,
+        *,
+        title: str,
+        code: str = "",
+        created_by: str,
+        note: str = "",
+    ) -> Any:
+        """Create a DRAFT Procedure whose step skeleton mirrors one exact Program revision.
+
+        Structure only: one step per Program section, titled from the section, with EMPTY
+        instructions and completion_state=OWNER_DECISION_REQUIRED. No engineering content
+        is copied from the Program. The new Procedure is linked to that exact Program
+        revision (link status LINKED); it never relinks automatically later.
+        """
+        from .templates import STEP_PLACEHOLDER
+
+        if not str(title or "").strip():
+            raise ValidationError("generate-from-program requires a non-empty title")
+        if not str(created_by or "").strip():
+            raise ValidationError("generate-from-program requires a declared actor attribution")
+        program = self.repository.get_program(program_id)
+        sections = self.repository.list_program_sections(program_id)
+        well_id = program.well_id or None
+        procedure = self.repository.create_procedure(
+            title=title.strip(),
+            code=str(code or ""),
+            created_by=created_by.strip(),
+            origin="DERIVED",  # generated/linked by the platform from another record
+            well_id=well_id,
+            provenance=[
+                {
+                    "event": "generated_from_program",
+                    "program_revision_id": program.id,
+                    "program_code": program.code,
+                    "program_revision": program.revision,
+                    "kind": "structure_only",
+                }
+            ],
+        )
+        token = self._token(procedure)
+        for sequence, section in enumerate(sections, start=1):
+            self.add_procedure_step(
+                procedure.id,
+                expected_updated_at=token,
+                sequence=sequence,
+                title=f"[Program section {section.sequence}] {section.title}",
+                instructions=STEP_PLACEHOLDER,
+                completion_state="OWNER_DECISION_REQUIRED",
+                provenance=[
+                    {
+                        "event": "generated_from_program_section",
+                        "program_revision_id": program.id,
+                        "program_section_id": section.id,
+                        "kind": "structure_only",
+                    }
+                ],
+            )
+            token = self._token(procedure)
+        linked = self.link_procedure_to_program(
+            procedure.id,
+            program.id,
+            expected_updated_at=token,
+            by=created_by,
+            note=note or "generated from this exact Program revision",
+        )
+        return linked
+
+    def record_step_execution(
+        self,
+        procedure_id: str,
+        step_id: str,
+        *,
+        performed_by: str,
+        outcome: str,
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Append an execution record to a step's provenance (append-only).
+
+        The step's authored content is never modified by an execution record, and no
+        manual/approved record is silently overwritten: the event is stored as a labeled
+        provenance entry. ``outcome`` must be one of EXECUTED / NOT_EXECUTED / DEVIATED.
+        """
+        from datetime import UTC, datetime
+
+        allowed = {"EXECUTED", "NOT_EXECUTED", "DEVIATED"}
+        outcome = str(outcome or "").strip().upper()
+        if outcome not in allowed:
+            raise ValidationError(
+                "execution outcome must be one of EXECUTED, NOT_EXECUTED, DEVIATED",
+                allowed=sorted(allowed),
+                got=outcome,
+            )
+        if not str(performed_by or "").strip():
+            raise ValidationError("an execution record requires a declared performer attribution")
+        self.repository.get_procedure(procedure_id)  # 404 if the procedure does not exist
+        step = next(
+            (
+                item
+                for item in self.repository.list_procedure_steps(procedure_id)
+                if item.id == step_id
+            ),
+            None,
+        )
+        if step is None:
+            raise ValidationError("step does not belong to this procedure")
+        event = {
+            "event": "execution_record",
+            "step_id": step.id,
+            "step_sequence": step.sequence,
+            "performed_by": performed_by.strip(),
+            "outcome": outcome,
+            "note": str(note or "").strip(),
+            "recorded_at": datetime.now(UTC).isoformat(),
+            "content_modified": False,
+        }
+        provenance = list(step.provenance or [])
+        provenance.append(event)
+        step.provenance = provenance
+        self.session.flush()
+        return event
+
+    def list_step_executions(self, procedure_id: str, step_id: str) -> list[dict[str, Any]]:
+        """Read back the append-only execution records of one step, in recorded order."""
+        step = next(
+            (
+                item
+                for item in self.repository.list_procedure_steps(procedure_id)
+                if item.id == step_id
+            ),
+            None,
+        )
+        if step is None:
+            raise ValidationError("step does not belong to this procedure")
+        return [
+            entry
+            for entry in (step.provenance or [])
+            if isinstance(entry, dict) and entry.get("event") == "execution_record"
+        ]
+
     def link_procedure_to_program(
         self,
         procedure_id: str,

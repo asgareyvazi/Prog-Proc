@@ -866,9 +866,12 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         create_row = QHBoxLayout()
         self.create_button = QPushButton("Create DRAFT")
         self.create_button.clicked.connect(self._create)
+        self.generate_button = QPushButton("Generate from Program revision…")
+        self.generate_button.clicked.connect(self._generate_from_program)
         self.refresh_button = QPushButton("Refresh list")
         self.refresh_button.clicked.connect(self._refresh_records)
         create_row.addWidget(self.create_button)
+        create_row.addWidget(self.generate_button)
         create_row.addWidget(self.refresh_button)
         form.addRow(create_row)
         root.addWidget(create_box)
@@ -889,7 +892,9 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         mid_layout = QVBoxLayout(middle)
         mid_layout.addWidget(QLabel("Steps (ordered)"))
         self.step_list = QListWidget()
-        self.step_list.currentItemChanged.connect(lambda *_: self._load_step())
+        self.step_list.currentItemChanged.connect(
+            lambda *_: (self._load_step(), self._refresh_executions())
+        )
         mid_layout.addWidget(self.step_list)
         step_buttons = QHBoxLayout()
         self.step_add_button = QPushButton("Add step")
@@ -964,6 +969,25 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         root.addWidget(link_box)
         self.link_impact_label = QLabel("Link impact: NONE — no exact Program revision is linked.")
         root.addWidget(self.link_impact_label)
+
+        exec_box = QGroupBox("Execution record mode (append-only; never edits the step)")
+        exec_form = QFormLayout(exec_box)
+        self.exec_performer_input = QLineEdit()
+        self.exec_performer_input.setPlaceholderText("declared performer attribution (required)")
+        self.exec_outcome_combo = QComboBox()
+        self.exec_outcome_combo.addItems(["EXECUTED", "NOT_EXECUTED", "DEVIATED"])
+        self.exec_note_input = QLineEdit()
+        self.exec_note_input.setPlaceholderText("optional note")
+        self.exec_record_button = QPushButton("Record execution on selected step")
+        self.exec_record_button.clicked.connect(self._record_execution)
+        self.exec_list = QListWidget()
+        exec_form.addRow("Performed by", self.exec_performer_input)
+        exec_form.addRow("Outcome", self.exec_outcome_combo)
+        exec_form.addRow("Note", self.exec_note_input)
+        exec_form.addRow(self.exec_record_button)
+        exec_form.addRow(QLabel("Recorded executions (append-only):"))
+        exec_form.addRow(self.exec_list)
+        root.addWidget(exec_box)
 
         actions = QHBoxLayout()
         self.validate_button = QPushButton("Validate (structural only)")
@@ -1043,6 +1067,88 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         except Exception as exc:  # noqa: BLE001
             self._error(exc)
 
+    def _generate_from_program(self) -> None:
+        """Create a DRAFT Procedure mirroring the selected Program revision's sections.
+
+        Structure only: steps carry the section titles with placeholder instructions; the
+        new Procedure is linked to that exact Program revision (LINKED, never auto-relinked).
+        """
+        title = self.title_input.text().strip()
+        author = self.author_input.text().strip()
+        if not title or not author:
+            self._notify("Title and author attribution are required.")
+            return
+        program_id = self.program_combo.currentData()
+        if not program_id:
+            self._notify("Select a Program revision in the link panel first.")
+            return
+        try:
+            with _workspace_session(self._workspace()) as session:
+                repo, service = self._services(session)
+                record = service.generate_procedure_from_program(
+                    program_id,
+                    title=title,
+                    code=self.code_input.text().strip(),
+                    created_by=author,
+                )
+                self._program_id = record.id
+                self._record = repo.get_procedure(record.id)
+            self._refresh_records()
+            self._load_record_into_editor()
+            self._notify(
+                f"Generated DRAFT Procedure rev {self._record.revision} from exact Program "
+                "revision (structure only, LINKED)."
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._error(exc)
+
+    def _record_execution(self) -> None:
+        if self._program_id is None:
+            self._notify("Open a Procedure first.")
+            return
+        step_id = self._selected_step_id()
+        if step_id is None:
+            self._notify("Select a step in the step list first.")
+            return
+        performer = self.exec_performer_input.text().strip()
+        if not performer:
+            self._notify("Performed-by attribution is required.")
+            return
+        try:
+            with _workspace_session(self._workspace()) as session:
+                _repo, service = self._services(session)
+                event = service.record_step_execution(
+                    self._program_id,
+                    step_id,
+                    performed_by=performer,
+                    outcome=self.exec_outcome_combo.currentText(),
+                    note=self.exec_note_input.text().strip(),
+                )
+            self._refresh_executions()
+            self._notify(f"Execution recorded on step (append-only): {event['outcome']}.")
+        except Exception as exc:  # noqa: BLE001
+            self._error(exc)
+
+    def _refresh_executions(self) -> None:
+        self.exec_list.clear()
+        if self._program_id is None:
+            return
+        step_id = self._selected_step_id()
+        if step_id is None:
+            return
+        try:
+            with _workspace_session(self._workspace()) as session:
+                _repo, service = self._services(session)
+                events = service.list_step_executions(self._program_id, step_id)
+        except Exception:  # noqa: BLE001 - panel degrades silently, never crashes the page
+            return
+        for ev in events:
+            self.exec_list.addItem(
+                f"{ev.get('recorded_at', '?')} — {ev.get('outcome')} by "
+                f"{ev.get('performed_by', '?')}"
+                + (f" ({ev.get('note')})" if ev.get("note") else "")
+            )
+
     def _reload_programs(self) -> None:
         self.program_combo.clear()
         try:
@@ -1073,6 +1179,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             item.setData(Qt.ItemDataRole.UserRole, s.id)
             self.step_list.addItem(item)
         self.link_status_label.setText(str(link.get("link_status", "NONE")))
+        self._refresh_executions()
         status = str(link.get("link_status", "NONE"))
         if status == "STALE":
             self.link_impact_label.setText(
