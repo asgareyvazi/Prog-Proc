@@ -349,9 +349,12 @@ def test_v10_npt_rollup_only_approved_method(workspace) -> None:
     from drilling_intelligence.engineering.service import (
         APPROVED_CALCULATION_METHODS,
         NPT_ROLLUP_METHOD_ID,
+        TRAJECTORY_METHOD_ID,
     )
 
-    assert frozenset({"npt.hours_rollup"}) == APPROVED_CALCULATION_METHODS
+    # exactly the two validated methods are approved; anything else is refused
+    assert frozenset({"npt.hours_rollup", "survey.minimum_curvature"}) == APPROVED_CALCULATION_METHODS
+    assert TRAJECTORY_METHOD_ID == "survey.minimum_curvature"
     service = EngineeringService.for_workspace(workspace)
     # A roll-up of nothing is refused honestly, not reported as zero hours.
     with pytest.raises(ValidationError, match="no NPT row that states a duration"):
