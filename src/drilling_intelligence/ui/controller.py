@@ -163,7 +163,9 @@ class ReviewController:
             from ..engineering.authoring import EngineeringAuthoringService
 
             eng = EngineeringAuthoringService(session)
-            programs = eng.repository.list_programs(well_id=active, include_superseded=True, limit=100)
+            programs = eng.repository.list_programs(
+                well_id=active, include_superseded=True, limit=100
+            )
             for prog in programs:
                 conns.append(
                     {
