@@ -63,6 +63,190 @@ PROCEDURE_TEMPLATES: dict[str, dict[str, Any]] = {
 }
 
 
+#: Controlled, versioned operational procedure families (structure only - step titles and
+#: hold points; instruction text and parameters are NEVER supplied, they come from a
+#: controlled source or an explicit owner decision). Used by generate-from-Program to map
+#: populated Program sections onto meaningful procedure skeletons instead of one generic
+#: placeholder per section.
+PROCEDURE_FAMILIES: dict[str, dict[str, Any]] = {
+    "rig_up_rig_down": {
+        "version": 1,
+        "description": "Rig-up / rig-down operations.",
+        "steps": [
+            {"title": "Pre-job safety meeting and permits", "hold_point": True},
+            {"title": "Equipment inspection and certification check", "hold_point": True},
+            {"title": "Rig-up sequence execution", "hold_point": False},
+            {"title": "Pressure test of surface equipment", "hold_point": True},
+            {"title": "Rig-down sequence and laydown", "hold_point": False},
+            {"title": "Close-out records", "hold_point": False},
+        ],
+    },
+    "spud_surface_hole": {
+        "version": 1,
+        "description": "Spud and surface-hole drilling.",
+        "steps": [
+            {"title": "Pre-spud verification (well control equipment, mud)", "hold_point": True},
+            {"title": "Spud and drill surface hole", "hold_point": False},
+            {"title": "Survey and hole-direction check", "hold_point": False},
+            {"title": "Run and cement surface casing", "hold_point": True},
+            {"title": "Pressure test and BOP function test", "hold_point": True},
+        ],
+    },
+    "intermediate_production_drilling": {
+        "version": 1,
+        "description": "Intermediate / production-hole drilling.",
+        "steps": [
+            {"title": "Drill-out and shoe track verification", "hold_point": True},
+            {"title": "Drill ahead per section plan", "hold_point": False},
+            {"title": "Connection and directional survey", "hold_point": False},
+            {"title": "Mud property monitoring", "hold_point": False},
+            {"title": "Section TD criteria and trip decision", "hold_point": True},
+        ],
+    },
+    "bha_run_pull": {
+        "version": 1,
+        "description": "BHA running and pulling.",
+        "steps": [
+            {"title": "BHA tally and component inspection", "hold_point": True},
+            {"title": "Make up BHA per assembly sheet", "hold_point": False},
+            {"title": "Run in hole with strap/torque monitoring", "hold_point": False},
+            {"title": "Pull out of hole and lay down BHA", "hold_point": False},
+            {"title": "Post-run BHA inspection and report", "hold_point": True},
+        ],
+    },
+    "bit_handling": {
+        "version": 1,
+        "description": "Bit handling and replacement.",
+        "steps": [
+            {"title": "Bit selection verification against program", "hold_point": True},
+            {"title": "Bit make-up and break-out", "hold_point": False},
+            {"title": "Dull grading and bit record update", "hold_point": True},
+        ],
+    },
+    "directional_drilling": {
+        "version": 1,
+        "description": "Directional drilling operations.",
+        "steps": [
+            {"title": "Trajectory plan verification against program", "hold_point": True},
+            {"title": "Slide/rotate execution per directional plan", "hold_point": False},
+            {"title": "Survey acquisition and quality check", "hold_point": True},
+            {"title": "Anti-collision check (if qualified method configured)", "hold_point": True},
+        ],
+    },
+    "mud_preparation_treatment": {
+        "version": 1,
+        "description": "Mud preparation and treatment.",
+        "steps": [
+            {"title": "Mud program verification for the section", "hold_point": True},
+            {"title": "Mix/condition mud to specification", "hold_point": False},
+            {"title": "Mud property testing and treatment", "hold_point": False},
+            {"title": "Volume and material balance update", "hold_point": False},
+        ],
+    },
+    "survey_mwd": {
+        "version": 1,
+        "description": "Survey and MWD operations.",
+        "steps": [
+            {"title": "MWD tool preparation and surface test", "hold_point": True},
+            {"title": "Survey acquisition per interval plan", "hold_point": False},
+            {"title": "Station quality and validation checks", "hold_point": True},
+            {"title": "Survey data handover and record", "hold_point": False},
+        ],
+    },
+    "casing_running": {
+        "version": 1,
+        "description": "Casing running.",
+        "steps": [
+            {"title": "Casing tally, drift and inspection", "hold_point": True},
+            {"title": "Run casing per running procedure", "hold_point": False},
+            {"title": "Circulate and condition mud", "hold_point": True},
+            {"title": "Land casing and set slips", "hold_point": True},
+        ],
+    },
+    "cementing": {
+        "version": 1,
+        "description": "Cementing operations.",
+        "steps": [
+            {"title": "Cementing plan verification (volumes, rates)", "hold_point": True},
+            {"title": "Mix and pump lead/tail slurry per schedule", "hold_point": False},
+            {"title": "Displace and bump plug", "hold_point": True},
+            {"title": "Wait on cement and pressure test", "hold_point": True},
+            {"title": "Cement job record and TOC verification", "hold_point": False},
+        ],
+    },
+    "wiper_trip_hole_cleaning": {
+        "version": 1,
+        "description": "Wiper trips and hole cleaning.",
+        "steps": [
+            {"title": "Hole-cleaning plan verification", "hold_point": True},
+            {"title": "Wiper trip / circulation per plan", "hold_point": False},
+            {"title": "Monitor returns and parameters", "hold_point": False},
+        ],
+    },
+    "lost_circulation_response": {
+        "version": 1,
+        "description": "Lost circulation response (structure only - response actions from controlled source).",
+        "steps": [
+            {"title": "Recognize and record losses", "hold_point": True},
+            {"title": "Apply controlled-source response actions", "hold_point": True},
+            {"title": "Monitor and document recovery", "hold_point": False},
+        ],
+    },
+    "well_control_response": {
+        "version": 1,
+        "description": "Well control response (structure only - NO operating instructions are generated).",
+        "steps": [
+            {"title": "Kick detection and shut-in per approved procedure", "hold_point": True},
+            {"title": "Record shut-in pressures", "hold_point": True},
+            {"title": "Kill operation per approved method only", "hold_point": True},
+            {"title": "Post-kill verification and report", "hold_point": True},
+        ],
+    },
+    "tripping": {
+        "version": 1,
+        "description": "Tripping operations.",
+        "steps": [
+            {"title": "Trip plan and hole-condition check", "hold_point": True},
+            {"title": "Trip out / trip in per plan", "hold_point": False},
+            {"title": "Monitor fill/swab and returns", "hold_point": False},
+        ],
+    },
+    "fishing_stuck_pipe": {
+        "version": 1,
+        "description": "Fishing and stuck-pipe operations (structure only).",
+        "steps": [
+            {"title": "Assess stuck/fish situation and well control status", "hold_point": True},
+            {"title": "Select fishing tool per controlled source", "hold_point": True},
+            {"title": "Fishing operation and monitoring", "hold_point": False},
+            {"title": "Recovery verification and report", "hold_point": True},
+        ],
+    },
+    "completion_handover": {
+        "version": 1,
+        "description": "Completion-interface and handover activities.",
+        "steps": [
+            {"title": "Verify completion interface requirements", "hold_point": True},
+            {"title": "Execute handover checklist", "hold_point": False},
+            {"title": "Transfer records and outstanding actions", "hold_point": True},
+        ],
+    },
+}
+
+#: Which procedure family a populated Program section maps to. Sections without a mapping
+#: produce explicit author-input tasks, never fabricated content.
+PROGRAM_SECTION_TO_PROCEDURE_FAMILY: dict[str, str] = {
+    "a_cover": "completion_handover",
+    "d_hole_casing": "casing_running",
+    "e_mud": "mud_preparation_treatment",
+    "f_bit_bha": "bha_run_pull",
+    "h_survey": "survey_mwd",
+    "i_cementing": "cementing",
+    "j_well_control": "well_control_response",
+    "l_risks": "lost_circulation_response",
+    "q_records": "completion_handover",
+}
+
+
 #: Versioned template families. Each family holds immutable version records; the highest
 #: version with status CURRENT is the default. Superseded versions stay readable and are
 #: never mutated or deleted - creating from one marks the record provenance explicitly.

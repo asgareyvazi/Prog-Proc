@@ -934,7 +934,11 @@ class EngineeringAuthoringService:
         is copied from the Program. The new Procedure is linked to that exact Program
         revision (link status LINKED); it never relinks automatically later.
         """
-        from .templates import STEP_PLACEHOLDER
+        from .templates import (
+            PROCEDURE_FAMILIES,
+            PROGRAM_SECTION_TO_PROCEDURE_FAMILY,
+            STEP_PLACEHOLDER,
+        )
 
         if not str(title or "").strip():
             raise ValidationError("generate-from-program requires a non-empty title")
@@ -960,24 +964,61 @@ class EngineeringAuthoringService:
             ],
         )
         token = self._token(procedure)
-        for sequence, section in enumerate(sections, start=1):
-            self.add_procedure_step(
-                procedure.id,
-                expected_updated_at=token,
-                sequence=sequence,
-                title=f"[Program section {section.sequence}] {section.title}",
-                instructions=STEP_PLACEHOLDER,
-                completion_state="OWNER_DECISION_REQUIRED",
-                provenance=[
-                    {
-                        "event": "generated_from_program_section",
-                        "program_revision_id": program.id,
-                        "program_section_id": section.id,
-                        "kind": "structure_only",
-                    }
-                ],
-            )
-            token = self._token(procedure)
+        sequence = 0
+        missing_items: list[str] = []
+        for section in sections:
+            family_key = PROGRAM_SECTION_TO_PROCEDURE_FAMILY.get(str(section.section_key or ""))
+            if family_key is not None and family_key in PROCEDURE_FAMILIES:
+                family = PROCEDURE_FAMILIES[family_key]
+                for step_spec in family["steps"]:
+                    sequence += 1
+                    self.add_procedure_step(
+                        procedure.id,
+                        expected_updated_at=token,
+                        sequence=sequence,
+                        title=f"[{family_key} v{family['version']}] {step_spec['title']}",
+                        instructions=STEP_PLACEHOLDER,
+                        hold_point=bool(step_spec.get("hold_point", False)),
+                        completion_state="OWNER_DECISION_REQUIRED",
+                        provenance=[
+                            {
+                                "event": "generated_from_program_section",
+                                "program_revision_id": program.id,
+                                "program_section_id": section.id,
+                                "procedure_family": family_key,
+                                "procedure_family_version": family["version"],
+                                "kind": "structure_only",
+                            }
+                        ],
+                    )
+                    token = self._token(procedure)
+            else:
+                # No controlled family maps to this section: create an explicit
+                # author-input task naming the missing information. Never fabricate.
+                sequence += 1
+                missing_items.append(f"section {section.sequence} ({section.title})")
+                self.add_procedure_step(
+                    procedure.id,
+                    expected_updated_at=token,
+                    sequence=sequence,
+                    title=(
+                        f"AUTHOR INPUT REQUIRED - Program section {section.sequence} "
+                        f"({section.title}): no controlled procedure family mapped"
+                    ),
+                    instructions=STEP_PLACEHOLDER,
+                    completion_state="OWNER_DECISION_REQUIRED",
+                    provenance=[
+                        {
+                            "event": "generated_missing_input_task",
+                            "program_revision_id": program.id,
+                            "program_section_id": section.id,
+                            "missing": f"controlled procedure family for section {section.sequence}",
+                            "kind": "structure_only",
+                        }
+                    ],
+                )
+                token = self._token(procedure)
+        # missing items are recorded per-step in provenance; nothing is fabricated.
         linked = self.link_procedure_to_program(
             procedure.id,
             program.id,
