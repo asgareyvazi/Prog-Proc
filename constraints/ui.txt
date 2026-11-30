@@ -12,14 +12,14 @@
 #
 # Verified on CPython 3.11 and 3.14 (Linux and Windows wheels).
 #
-# Generated on 2026-11-28.
+# Generated on 2026-11-30.
 
 alembic==1.20.1
 anyio==4.16.0
 ast_serialize==0.13.1
 build==1.6.1
 certifi==2026.11.20
-coverage==7.17.5
+coverage==7.18.0
 et_xmlfile==2.0.0
 h11==0.16.0
 httpcore==1.0.9
@@ -27,7 +27,7 @@ httpx==0.29.0
 idna==3.20
 iniconfig==2.3.1
 librt==0.17.0
-lxml==6.2.0
+lxml==6.2.1
 Mako==1.4.3
 MarkupSafe==3.0.4
 mypy==2.4.1
