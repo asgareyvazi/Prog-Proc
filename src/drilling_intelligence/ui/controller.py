@@ -143,6 +143,112 @@ class ReviewController:
                 for row in rows
             ]
 
+    def engineering_modules_overview(self, well_id: str = "") -> dict[str, Any]:
+        """Per-well rows for every engineering module, exactly as stored.
+
+        BHA reports/components, bit runs, mud reports, casing runs, cement jobs,
+        survey runs/stations, well-control events, HSE incidents and rigs (assets).
+        Read-only views over registry rows; nothing here computes or infers values.
+        """
+        from ..operations.service import OperationalService
+
+        workspace = self._require_workspace()
+        wells = self.list_wells()
+        active = self.resolve_well(well_id) if well_id else (wells[0].well_id if wells else "")
+        ops = OperationalService.for_workspace(workspace)
+        out: dict[str, Any] = {"active_well_id": active, "wells": [w.__dict__ for w in wells]}
+        if not active:
+            for key in (
+                "bha_reports",
+                "bha_components",
+                "bit_records",
+                "mud_reports",
+                "casing_runs",
+                "cement_jobs",
+                "survey_runs",
+                "survey_stations",
+                "well_control_events",
+                "hse_incidents",
+                "rigs",
+            ):
+                out[key] = []
+            return out
+
+        def _rows(items, fields):
+            rows = []
+            for item in items:
+                row = {}
+                for f in fields:
+                    value = getattr(item, f, None)
+                    row[f] = value.isoformat() if hasattr(value, "isoformat") else value
+                rows.append(row)
+            return rows
+
+        out["bha_reports"] = _rows(
+            ops.list_bha_reports(well_id=active, limit=300),
+            ("bha_number", "report_date", "assembly_description", "record_state", "status"),
+        )
+        out["bha_components"] = _rows(
+            ops.list_bha_components(well_id=active, limit=500),
+            (
+                "sequence",
+                "component_type",
+                "manufacturer",
+                "model",
+                "od_text",
+                "length_value",
+                "length_unit",
+            ),
+        )
+        out["bit_records"] = _rows(
+            ops.list_bit_records(well_id=active, limit=300),
+            (
+                "bit_number",
+                "run_number",
+                "manufacturer",
+                "model",
+                "bit_type",
+                "iadc_code",
+                "size_text",
+            ),
+        )
+        out["mud_reports"] = _rows(
+            ops.list_mud_reports(well_id=active, limit=300),
+            ("report_number", "report_date", "depth_md_value", "depth_md_unit", "status"),
+        )
+        out["casing_runs"] = _rows(
+            ops.list_casing_runs(well_id=active, limit=300),
+            ("string_label", "string_type", "size_text", "weight_text", "grade", "connection"),
+        )
+        out["cement_jobs"] = _rows(
+            ops.list_cement_jobs(well_id=active, limit=300),
+            ("job_label", "stage_text", "job_type", "job_date", "lead_slurry", "tail_slurry"),
+        )
+        out["survey_runs"] = _rows(
+            ops.list_survey_runs(well_id=active, limit=300),
+            ("run_label", "survey_tool", "survey_date", "station_count", "md_unit"),
+        )
+        out["survey_stations"] = _rows(
+            ops.list_survey_stations(well_id=active, limit=500),
+            ("sequence", "md_value", "md_unit", "inclination_value", "azimuth_value", "tvd_value"),
+        )
+        out["well_control_events"] = _rows(
+            ops.list_well_control_events(well_id=active, limit=300),
+            ("event_label", "event_type", "occurred_at", "severity", "sidpp_text"),
+        )
+        out["hse_incidents"] = _rows(
+            ops.list_hse_incidents(well_id=active, limit=300),
+            ("incident_reference", "incident_type", "occurred_at", "severity", "consequence"),
+        )
+        with workspace.database.read_only() as session:
+            from ..operations.assets import AssetRepository
+
+            out["rigs"] = _rows(
+                AssetRepository(session).list_rigs(limit=200),
+                ("name", "model", "status", "horsepower"),
+            )
+        return out
+
     def operations_overview(self, well_id: str = "") -> dict[str, Any]:
         """Operations, NPT events and the latest npt.hours_rollup for one well.
 

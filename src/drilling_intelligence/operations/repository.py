@@ -57,6 +57,8 @@ from ..database.models import (
     BhaComponent,
     BhaReport,
     BitRecord,
+    CasingRun,
+    CementJob,
     DdrReport,
     Document,
     DocumentVersion,
@@ -595,6 +597,114 @@ class OperationsRepository:
             SurveyStation.id,
         )
         return list(self.session.execute(statement.limit(limit)).scalars())
+
+    def list_casing_runs(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: object = None,
+        until: object = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+    ) -> list[CasingRun]:
+        """Casing runs, newest first, one row per run the source labelled."""
+        return self._list_source_versioned(
+            CasingRun,
+            CasingRun.run_date,
+            well_id=well_id,
+            field_id=field_id,
+            project_id=project_id,
+            since=since,
+            until=until,
+            status=status,
+            current_only=current_only,
+            order_by=(CasingRun.run_date.desc(),),
+            limit=limit,
+        )
+
+    def list_cement_jobs(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: object = None,
+        until: object = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+    ) -> list[CementJob]:
+        """Cement jobs, newest first, one row per job the source labelled."""
+        return self._list_source_versioned(
+            CementJob,
+            CementJob.job_date,
+            well_id=well_id,
+            field_id=field_id,
+            project_id=project_id,
+            since=since,
+            until=until,
+            status=status,
+            current_only=current_only,
+            order_by=(CementJob.job_date.desc(),),
+            limit=limit,
+        )
+
+    def list_well_control_events(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: object = None,
+        until: object = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+    ) -> list[WellControlEvent]:
+        """Well-control events, newest first."""
+        return self._list_source_versioned(
+            WellControlEvent,
+            WellControlEvent.occurred_at,
+            well_id=well_id,
+            field_id=field_id,
+            project_id=project_id,
+            since=since,
+            until=until,
+            status=status,
+            current_only=current_only,
+            order_by=(WellControlEvent.occurred_at.desc(),),
+            limit=limit,
+        )
+
+    def list_hse_incidents(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: object = None,
+        until: object = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+    ) -> list[HseIncident]:
+        """HSE incidents, newest first."""
+        return self._list_source_versioned(
+            HseIncident,
+            HseIncident.occurred_at,
+            well_id=well_id,
+            field_id=field_id,
+            project_id=project_id,
+            since=since,
+            until=until,
+            status=status,
+            current_only=current_only,
+            order_by=(HseIncident.occurred_at.desc(),),
+            limit=limit,
+        )
 
     # -- operations -----------------------------------------------------------
     def record_operation(

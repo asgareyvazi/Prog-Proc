@@ -387,6 +387,106 @@ class OperationalService:
                 limit=limit,
             )
 
+    def list_casing_runs(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: Any = None,
+        until: Any = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+        session: Session | None = None,
+    ) -> list[Any]:
+        with self._session(session) as active:
+            return OperationsRepository(active).list_casing_runs(
+                well_id=well_id,
+                field_id=field_id,
+                project_id=project_id,
+                since=since,
+                until=until,
+                status=status,
+                current_only=current_only,
+                limit=limit,
+            )
+
+    def list_cement_jobs(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: Any = None,
+        until: Any = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+        session: Session | None = None,
+    ) -> list[Any]:
+        with self._session(session) as active:
+            return OperationsRepository(active).list_cement_jobs(
+                well_id=well_id,
+                field_id=field_id,
+                project_id=project_id,
+                since=since,
+                until=until,
+                status=status,
+                current_only=current_only,
+                limit=limit,
+            )
+
+    def list_well_control_events(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: Any = None,
+        until: Any = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+        session: Session | None = None,
+    ) -> list[Any]:
+        with self._session(session) as active:
+            return OperationsRepository(active).list_well_control_events(
+                well_id=well_id,
+                field_id=field_id,
+                project_id=project_id,
+                since=since,
+                until=until,
+                status=status,
+                current_only=current_only,
+                limit=limit,
+            )
+
+    def list_hse_incidents(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: Any = None,
+        until: Any = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+        session: Session | None = None,
+    ) -> list[Any]:
+        with self._session(session) as active:
+            return OperationsRepository(active).list_hse_incidents(
+                well_id=well_id,
+                field_id=field_id,
+                project_id=project_id,
+                since=since,
+                until=until,
+                status=status,
+                current_only=current_only,
+                limit=limit,
+            )
+
     def list_survey_runs(
         self,
         *,

@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
     QTableView,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QTextEdit,
     QTreeWidget,
     QTreeWidgetItem,
@@ -112,6 +113,7 @@ _NAVIGATION = (
     "Survey Import",
     "Daily DDR",
     "Operations & NPT",
+    "Engineering Modules",
     "Decision",
     "Comparison",
     "Report",
@@ -356,6 +358,7 @@ class MainWindow(QMainWindow):
         self._build_survey_import_page()
         self._build_ddr_page()
         self._build_operations_page()
+        self._build_engineering_modules_page()
         self._build_decision_page()
         self._build_comparison_page()
         self._build_report_page()
@@ -955,6 +958,247 @@ class MainWindow(QMainWindow):
         self.ops_problems_label.setText(f"Problems: {overview.get('problems_count', 0)}")
         self.ops_model.set_rows(overview.get("operations", []))
         self.npt_model.set_rows(overview.get("npt", []))
+
+    def _build_engineering_modules_page(self) -> None:
+        """Phase 5: one tab per engineering module, rows exactly as stored in the registry."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            QLabel(
+                "Engineering modules for one well. Every row is read back from the registry as stored; "
+                "empty modules render as an empty table, never as invented values."
+            )
+        )
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Well"))
+        self.modules_well_combo = QComboBox()
+        self.modules_well_combo.currentIndexChanged.connect(self._modules_well_changed)
+        controls.addWidget(self.modules_well_combo, 1)
+        self.modules_refresh_button = QPushButton("Refresh")
+        self.modules_refresh_button.clicked.connect(self._refresh_engineering_modules)
+        controls.addWidget(self.modules_refresh_button)
+        layout.addLayout(controls)
+        self.modules_tabs = QTabWidget()
+        tab_bha_reports = QWidget()
+        tab_layout_bha_reports = QVBoxLayout(tab_bha_reports)
+        self.modules_table_bha_reports, self.modules_model_bha_reports = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("bha_number", "BHA #", 70),
+                    ("report_date", "Date", 110),
+                    ("assembly_description", "Assembly", 300),
+                    ("record_state", "State", 90),
+                    ("status", "Status", 90),
+                )
+            )
+        )
+        tab_layout_bha_reports.addWidget(self.modules_table_bha_reports)
+        self.modules_tabs.addTab(tab_bha_reports, "BHA")
+        tab_bha_components = QWidget()
+        tab_layout_bha_components = QVBoxLayout(tab_bha_components)
+        self.modules_table_bha_components, self.modules_model_bha_components = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("sequence", "Seq", 50),
+                    ("component_type", "Type", 140),
+                    ("manufacturer", "Manufacturer", 130),
+                    ("model", "Model", 120),
+                    ("od_text", "OD", 80),
+                    ("length_value", "Length", 90),
+                    ("length_unit", "Unit", 60),
+                )
+            )
+        )
+        tab_layout_bha_components.addWidget(self.modules_table_bha_components)
+        self.modules_tabs.addTab(tab_bha_components, "BHA components")
+        tab_bit_records = QWidget()
+        tab_layout_bit_records = QVBoxLayout(tab_bit_records)
+        self.modules_table_bit_records, self.modules_model_bit_records = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("bit_number", "Bit #", 60),
+                    ("run_number", "Run", 50),
+                    ("manufacturer", "Manufacturer", 130),
+                    ("model", "Model", 120),
+                    ("bit_type", "Type", 110),
+                    ("iadc_code", "IADC", 70),
+                    ("size_text", "Size", 80),
+                )
+            )
+        )
+        tab_layout_bit_records.addWidget(self.modules_table_bit_records)
+        self.modules_tabs.addTab(tab_bit_records, "Bit")
+        tab_mud_reports = QWidget()
+        tab_layout_mud_reports = QVBoxLayout(tab_mud_reports)
+        self.modules_table_mud_reports, self.modules_model_mud_reports = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("report_number", "Report #", 90),
+                    ("report_date", "Date", 110),
+                    ("depth_md_value", "Depth MD", 100),
+                    ("depth_md_unit", "Unit", 60),
+                    ("status", "Status", 90),
+                )
+            )
+        )
+        tab_layout_mud_reports.addWidget(self.modules_table_mud_reports)
+        self.modules_tabs.addTab(tab_mud_reports, "Mud")
+        tab_casing_runs = QWidget()
+        tab_layout_casing_runs = QVBoxLayout(tab_casing_runs)
+        self.modules_table_casing_runs, self.modules_model_casing_runs = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("string_label", "String", 110),
+                    ("string_type", "Type", 90),
+                    ("size_text", "Size", 80),
+                    ("weight_text", "Weight", 90),
+                    ("grade", "Grade", 80),
+                    ("connection", "Connection", 110),
+                )
+            )
+        )
+        tab_layout_casing_runs.addWidget(self.modules_table_casing_runs)
+        self.modules_tabs.addTab(tab_casing_runs, "Casing")
+        tab_cement_jobs = QWidget()
+        tab_layout_cement_jobs = QVBoxLayout(tab_cement_jobs)
+        self.modules_table_cement_jobs, self.modules_model_cement_jobs = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("job_label", "Job", 110),
+                    ("stage_text", "Stage", 80),
+                    ("job_type", "Type", 120),
+                    ("job_date", "Date", 110),
+                    ("lead_slurry", "Lead", 120),
+                    ("tail_slurry", "Tail", 120),
+                )
+            )
+        )
+        tab_layout_cement_jobs.addWidget(self.modules_table_cement_jobs)
+        self.modules_tabs.addTab(tab_cement_jobs, "Cement")
+        tab_survey_runs = QWidget()
+        tab_layout_survey_runs = QVBoxLayout(tab_survey_runs)
+        self.modules_table_survey_runs, self.modules_model_survey_runs = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("run_label", "Run", 110),
+                    ("survey_tool", "Tool", 140),
+                    ("survey_date", "Date", 110),
+                    ("station_count", "Stations", 80),
+                    ("md_unit", "Unit", 60),
+                )
+            )
+        )
+        tab_layout_survey_runs.addWidget(self.modules_table_survey_runs)
+        self.modules_tabs.addTab(tab_survey_runs, "Survey")
+        tab_survey_stations = QWidget()
+        tab_layout_survey_stations = QVBoxLayout(tab_survey_stations)
+        self.modules_table_survey_stations, self.modules_model_survey_stations = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("sequence", "Seq", 50),
+                    ("md_value", "MD", 90),
+                    ("md_unit", "Unit", 60),
+                    ("inclination_value", "Incl", 80),
+                    ("azimuth_value", "Az", 80),
+                    ("tvd_value", "TVD", 90),
+                )
+            )
+        )
+        tab_layout_survey_stations.addWidget(self.modules_table_survey_stations)
+        self.modules_tabs.addTab(tab_survey_stations, "Survey stations")
+        tab_well_control_events = QWidget()
+        tab_layout_well_control_events = QVBoxLayout(tab_well_control_events)
+        self.modules_table_well_control_events, self.modules_model_well_control_events = (
+            self._new_table(
+                tuple(
+                    TableColumn(k, t, w)
+                    for k, t, w in (
+                        ("event_label", "Event", 140),
+                        ("event_type", "Type", 120),
+                        ("occurred_at", "Occurred", 150),
+                        ("severity", "Severity", 90),
+                        ("sidpp_text", "SIDPP", 90),
+                    )
+                )
+            )
+        )
+        tab_layout_well_control_events.addWidget(self.modules_table_well_control_events)
+        self.modules_tabs.addTab(tab_well_control_events, "Well Control")
+        tab_hse_incidents = QWidget()
+        tab_layout_hse_incidents = QVBoxLayout(tab_hse_incidents)
+        self.modules_table_hse_incidents, self.modules_model_hse_incidents = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("incident_reference", "Ref", 110),
+                    ("incident_type", "Type", 120),
+                    ("occurred_at", "Occurred", 150),
+                    ("severity", "Severity", 90),
+                    ("consequence", "Consequence", 160),
+                )
+            )
+        )
+        tab_layout_hse_incidents.addWidget(self.modules_table_hse_incidents)
+        self.modules_tabs.addTab(tab_hse_incidents, "HSE")
+        tab_rigs = QWidget()
+        tab_layout_rigs = QVBoxLayout(tab_rigs)
+        self.modules_table_rigs, self.modules_model_rigs = self._new_table(
+            tuple(
+                TableColumn(k, t, w)
+                for k, t, w in (
+                    ("name", "Rig", 160),
+                    ("model", "Model", 140),
+                    ("status", "Status", 90),
+                    ("horsepower", "HP", 90),
+                )
+            )
+        )
+        tab_layout_rigs.addWidget(self.modules_table_rigs)
+        self.modules_tabs.addTab(tab_rigs, "Equipment (rigs)")
+        layout.addWidget(self.modules_tabs)
+        self.pages.addWidget(page)
+
+    def _modules_well_changed(self, _index: int) -> None:
+        self._refresh_engineering_modules()
+
+    def _refresh_engineering_modules(self) -> None:
+        """Render every module tab from controller.engineering_modules_overview()."""
+        if self.controller.workspace is None:
+            return
+        try:
+            current = self.modules_well_combo.currentData()
+            overview = self.controller.engineering_modules_overview(str(current or ""))
+        except Exception:  # noqa: BLE001 - page must never break the window
+            return
+        with QSignalBlocker(self.modules_well_combo):
+            self.modules_well_combo.clear()
+            for w in overview.get("wells", []):
+                label = str(w.get("name") or "?")
+                if w.get("field_name"):
+                    label += f"  ({w['field_name']})"
+                self.modules_well_combo.addItem(label, w.get("well_id"))
+            idx = self.modules_well_combo.findData(overview.get("active_well_id"))
+            if idx >= 0:
+                self.modules_well_combo.setCurrentIndex(idx)
+        self.modules_model_bha_reports.set_rows(overview.get("bha_reports", []))
+        self.modules_model_bha_components.set_rows(overview.get("bha_components", []))
+        self.modules_model_bit_records.set_rows(overview.get("bit_records", []))
+        self.modules_model_mud_reports.set_rows(overview.get("mud_reports", []))
+        self.modules_model_casing_runs.set_rows(overview.get("casing_runs", []))
+        self.modules_model_cement_jobs.set_rows(overview.get("cement_jobs", []))
+        self.modules_model_survey_runs.set_rows(overview.get("survey_runs", []))
+        self.modules_model_survey_stations.set_rows(overview.get("survey_stations", []))
+        self.modules_model_well_control_events.set_rows(overview.get("well_control_events", []))
+        self.modules_model_hse_incidents.set_rows(overview.get("hse_incidents", []))
+        self.modules_model_rigs.set_rows(overview.get("rigs", []))
 
     def _build_decision_page(self) -> None:
         """The decision pack, rendered exactly as the service returned it.
@@ -3232,6 +3476,8 @@ class MainWindow(QMainWindow):
                 self._refresh_well_workspace()
             if _NAVIGATION[index] == "Operations & NPT":
                 self._refresh_operations()
+            if _NAVIGATION[index] == "Engineering Modules":
+                self._refresh_engineering_modules()
             if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 
