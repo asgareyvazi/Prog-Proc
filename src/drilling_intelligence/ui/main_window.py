@@ -115,6 +115,7 @@ _NAVIGATION = (
     "Operations & NPT",
     "Engineering Modules",
     "Planning & Offsets",
+    "Analytics",
     "Decision",
     "Comparison",
     "Report",
@@ -361,6 +362,7 @@ class MainWindow(QMainWindow):
         self._build_operations_page()
         self._build_engineering_modules_page()
         self._build_planning_page()
+        self._build_analytics_page()
         self._build_decision_page()
         self._build_comparison_page()
         self._build_report_page()
@@ -1282,6 +1284,107 @@ class MainWindow(QMainWindow):
                 self.planning_well_combo.setCurrentIndex(idx)
         self.planning_plan_model.set_rows(overview.get("plan_actual", []))
         self.planning_offset_model.set_rows(overview.get("offsets", []))
+
+    def _build_analytics_page(self) -> None:
+        """Phase 8: performance/NPT analytics from verified stored data only.
+
+        Shows the recorded npt.hours_rollup V1 calculation, NPT rows grouped by category
+        with their STORED durations (never re-summed here - that is the V1 calculation's
+        job), and the stored plan-vs-actual rows. No other derived number is computed.
+        """
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            QLabel(
+                "Analytics for one well, built only from verified stored records: the computed "
+                "npt.hours_rollup V1 calculation record, NPT events as stored, and stored "
+                "plan-vs-actual rows. Anything not recorded renders as —."
+            )
+        )
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Well"))
+        self.analytics_well_combo = QComboBox()
+        self.analytics_well_combo.currentIndexChanged.connect(self._analytics_well_changed)
+        controls.addWidget(self.analytics_well_combo, 1)
+        self.analytics_refresh_button = QPushButton("Refresh")
+        self.analytics_refresh_button.clicked.connect(self._refresh_analytics)
+        controls.addWidget(self.analytics_refresh_button)
+        layout.addLayout(controls)
+
+        self.analytics_rollup_label = QLabel("NPT roll-up (V1 record): —")
+        self.analytics_rollup_label.setWordWrap(True)
+        layout.addWidget(self.analytics_rollup_label)
+
+        npt_box = QGroupBox("NPT events by category (stored durations, not re-summed)")
+        npt_layout = QVBoxLayout(npt_box)
+        self.analytics_npt_table, self.analytics_npt_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("category", "Category", 180),
+                    ("description", "Description", 280),
+                    ("started_at", "Started", 150),
+                    ("duration_hours", "Hours (stored)", 110),
+                    ("duration_basis", "Basis", 90),
+                )
+            )
+        )
+        npt_layout.addWidget(self.analytics_npt_table)
+        layout.addWidget(npt_box)
+
+        perf_box = QGroupBox("Plan vs actual (stored rows)")
+        perf_layout = QVBoxLayout(perf_box)
+        self.analytics_plan_table, self.analytics_plan_model = self._new_table(
+            tuple(
+                TableColumn(key, title, width)
+                for key, title, width in (
+                    ("section", "Section", 170),
+                    ("metric", "Metric", 130),
+                    ("status", "Status", 120),
+                    ("planned", "Planned", 110),
+                    ("actual", "Actual", 110),
+                    ("variance", "Variance", 100),
+                    ("unit", "Unit", 70),
+                )
+            )
+        )
+        perf_layout.addWidget(self.analytics_plan_table)
+        layout.addWidget(perf_box)
+        self.pages.addWidget(page)
+
+    def _analytics_well_changed(self, _index: int) -> None:
+        self._refresh_analytics()
+
+    def _refresh_analytics(self) -> None:
+        """Render analytics from controller.operations_overview()/planning_overview()."""
+        if self.controller.workspace is None:
+            return
+        try:
+            current = self.analytics_well_combo.currentData()
+            ops = self.controller.operations_overview(str(current or ""))
+            planning = self.controller.planning_overview(str(current or ""))
+        except Exception:  # noqa: BLE001 - page must never break the window
+            return
+        with QSignalBlocker(self.analytics_well_combo):
+            self.analytics_well_combo.clear()
+            for w in planning.get("wells", []):
+                label = str(w.get("name") or "?")
+                if w.get("field_name"):
+                    label += f"  ({w['field_name']})"
+                self.analytics_well_combo.addItem(label, w.get("well_id"))
+            idx = self.analytics_well_combo.findData(ops.get("active_well_id"))
+            if idx >= 0:
+                self.analytics_well_combo.setCurrentIndex(idx)
+        rollup = ops.get("npt_rollup")
+        if rollup:
+            self.analytics_rollup_label.setText(
+                f"NPT roll-up (V1 record, {rollup['status']}): {rollup['value']} {rollup['unit']} "
+                f"over {rollup['records']} records — from the calculation record, not recomputed."
+            )
+        else:
+            self.analytics_rollup_label.setText("NPT roll-up (V1 record): — (none computed yet)")
+        self.analytics_npt_model.set_rows(ops.get("npt", []))
+        self.analytics_plan_model.set_rows(planning.get("plan_actual", []))
 
     def _build_decision_page(self) -> None:
         """The decision pack, rendered exactly as the service returned it.
@@ -3608,6 +3711,8 @@ class MainWindow(QMainWindow):
                 self._refresh_planning()
             if _NAVIGATION[index] == "Calculations":
                 self._refresh_calculation_gates()
+            if _NAVIGATION[index] == "Analytics":
+                self._refresh_analytics()
             if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 
