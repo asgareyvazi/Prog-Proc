@@ -1,5 +1,8 @@
 # Product capability inventory
-## Snapshot جاری — 2026-11-24 (UTC)، SHA نوک شاخه `arena/5957b76d-prog-proc` = `0f72875b28a46acd9007e832a57c8c7b70e30627`
+## Snapshot جاری — 2026-11-30 (UTC)، SHA نوک شاخه `arena/5957b76d-prog-proc` = `56378d3b605101f064231909b44625c0af2f1887`
+
+- به‌روزرسانی ۲۰۲۶-۱۱-۳۰ (ماموریت deep engineering): محاسبهٔ قابل‌اجرای دوم اضافه شد: `survey.minimum_curvature` نسخهٔ ۱ (`engineering/trajectory.py`؛ روش minimum-curvature با قراردادهای announce‌شده، اعتبارسنجی stationها، و ذخیرهٔ input snapshot در جدول `calculation`)؛ صفحهٔ Qt جدید **Trajectory** با ویرایشگر station، import CSV، اجرا با تأیید صریح، جدول نتایج و نمودار 2D. ۱۶ family رویهٔ کنترل‌شده و generate-from-Program با پیوند exact-revision، familyهای mapped و AUTHOR INPUT REQUIRED برای sectionهای unmapped. demo workspace غنی‌شده با ۲ چاه SYNTHETIC (vertical + deviated با ۵ station)، BHA/Bit/Mud/Casing/Cement/WellControl/HSE، NPT، DDR و یک محاسبهٔ trajectory persist‌شده. تعمیرات: semanticsِ open-NPT بر اساس confirmation status (CANDIDATE) است نه حضور duration؛ rendering survey run دیگر به `sha256` تکیه نمی‌کند.
+- SHA قبلی این اسنپ‌شот: `0f72875b28a46acd9007e832a57c8c7b70e30627` (2026-11-24).
 
 
 - به‌روزرسانی ۲۰۲۶-۱۰-۲۰ (این اسنپ‌شات): resolved نسخهٔ canonical از طریق pointer (‌`current_version`)؛ schema رویداد واحد ‌`extraction_disposition`‌ برای Program و Procedure با policy تصمیم مجدد؛ پنل منبع واقعی با re-verify هش فیزیکی (‌`read_source_excerpt`‌) در UI؛ تست‌های اجباری مسیر fallback انتشار (renameat2 NOREPLACE / fail-closed)؛ و regression تست manifest شارد run-scoped. tip فعلی ‌`0f72875b28a46acd9007e832a57c8c7b70e30627`‌؛ گزارش مأموریت به فارسی در ‌`docs/mission-reports/`‌ و SHA نهایی CI در گزارش پایانی ثبت می‌شود.
