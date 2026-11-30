@@ -433,6 +433,15 @@ class MainWindow(QMainWindow):
         well_row.addWidget(self.dashboard_well_combo, 1)
         dash.addRow("Active well", well_row)
         self.dashboard_kpis: dict[str, QLabel] = {}
+        demo_row = QHBoxLayout()
+        self.demo_button = QPushButton("New SYNTHETIC demo workspace…")
+        self.demo_button.setToolTip(
+            "Creates a demo workspace whose every record is labelled SYNTHETIC - not real data."
+        )
+        self.demo_button.clicked.connect(self._create_demo_workspace)
+        demo_row.addWidget(self.demo_button)
+        demo_row.addStretch(1)
+        dash.addRow("Demo", demo_row)
         for key, title in (
             ("latest_ddr", "Latest DDR"),
             ("drilling_status", "Drilling status"),
@@ -513,6 +522,26 @@ class MainWindow(QMainWindow):
         k["survey"].setText(str(len(runs)) if runs else "—")
         sections = summary.get("sections", [])
         k["sections"].setText(str(len(sections)) if sections else "—")
+
+    def _create_demo_workspace(self) -> None:
+        """Create and open a clearly-labelled SYNTHETIC demo workspace."""
+        directory = QFileDialog.getExistingDirectory(
+            self, "Choose a folder for the SYNTHETIC demo workspace"
+        )
+        if not directory:
+            return
+        try:
+            result = self.controller.create_demo_workspace(directory)
+        except Exception as exc:  # noqa: BLE001 - surfaced, not swallowed
+            self._show_exception("demo workspace", exc)
+            return
+        from pathlib import Path as _Path
+
+        self._config_path = str(_Path(result["root"]) / "settings.toml")
+        if self.open_workspace_path(result["workspace"], well_reference=result["well_id"]):
+            self._set_status(
+                "Opened SYNTHETIC demo workspace (all records labelled synthetic - not real data)."
+            )
 
     def _dashboard_well_changed(self, _index: int) -> None:
         self._refresh_dashboard()

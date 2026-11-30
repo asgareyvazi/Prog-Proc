@@ -125,25 +125,26 @@ to be found by somebody else.
 | `src/drilling_intelligence/ui/batch_import_page.py` | 357 | `Exception` | re-raised |  |
 | `src/drilling_intelligence/ui/controller.py` | 105 | `Exception` | re-raised |  |
 | `src/drilling_intelligence/ui/lifetime.py` | 1064 | `Exception` | reported | any release failure must still exit 4 |
-| `src/drilling_intelligence/ui/main_window.py` | 473 | `Exception` | reported | dashboard must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 548 | `Exception` | suppressed | dashboard must never break the review view |
-| `src/drilling_intelligence/ui/main_window.py` | 615 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 946 | `Exception` | reported | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1191 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1281 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1374 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1443 | `Exception` | suppressed | page must never break the window |
-| `src/drilling_intelligence/ui/main_window.py` | 1509 | `Exception` | suppressed | noqa marker |
-| `src/drilling_intelligence/ui/main_window.py` | 1524 | `Exception` | reported | surfaced, not swallowed |
-| `src/drilling_intelligence/ui/main_window.py` | 1580 | `Exception` | suppressed | noqa marker |
-| `src/drilling_intelligence/ui/main_window.py` | 1595 | `Exception` | reported | surfaced, not swallowed |
-| `src/drilling_intelligence/ui/main_window.py` | 1641 | `Exception` | suppressed | noqa marker |
-| `src/drilling_intelligence/ui/main_window.py` | 1660 | `Exception` | reported | surfaced, not swallowed |
-| `src/drilling_intelligence/ui/main_window.py` | 2138 | `Exception` | suppressed | panel degrades silently, never crashes the page |
-| `src/drilling_intelligence/ui/main_window.py` | 2187 | `Exception` | reported | # preserve a visible UI boundary for all open failures |
-| `src/drilling_intelligence/ui/main_window.py` | 2810 | `Exception` | reported | export must not crash the window |
-| `src/drilling_intelligence/ui/main_window.py` | 4071 | `Exception` | reported | keep selection/read rendering usable |
-| `src/drilling_intelligence/ui/main_window.py` | 4264 | `Exception` | reported | preserve read-side selection on capability errors |
+| `src/drilling_intelligence/ui/main_window.py` | 482 | `Exception` | reported | dashboard must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 535 | `Exception` | reported | surfaced, not swallowed |
+| `src/drilling_intelligence/ui/main_window.py` | 577 | `Exception` | suppressed | dashboard must never break the review view |
+| `src/drilling_intelligence/ui/main_window.py` | 644 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 975 | `Exception` | reported | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1220 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1310 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1403 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1472 | `Exception` | suppressed | page must never break the window |
+| `src/drilling_intelligence/ui/main_window.py` | 1538 | `Exception` | suppressed | noqa marker |
+| `src/drilling_intelligence/ui/main_window.py` | 1553 | `Exception` | reported | surfaced, not swallowed |
+| `src/drilling_intelligence/ui/main_window.py` | 1609 | `Exception` | suppressed | noqa marker |
+| `src/drilling_intelligence/ui/main_window.py` | 1624 | `Exception` | reported | surfaced, not swallowed |
+| `src/drilling_intelligence/ui/main_window.py` | 1670 | `Exception` | suppressed | noqa marker |
+| `src/drilling_intelligence/ui/main_window.py` | 1689 | `Exception` | reported | surfaced, not swallowed |
+| `src/drilling_intelligence/ui/main_window.py` | 2167 | `Exception` | suppressed | panel degrades silently, never crashes the page |
+| `src/drilling_intelligence/ui/main_window.py` | 2216 | `Exception` | reported | # preserve a visible UI boundary for all open failures |
+| `src/drilling_intelligence/ui/main_window.py` | 2839 | `Exception` | reported | export must not crash the window |
+| `src/drilling_intelligence/ui/main_window.py` | 4100 | `Exception` | reported | keep selection/read rendering usable |
+| `src/drilling_intelligence/ui/main_window.py` | 4293 | `Exception` | reported | preserve read-side selection on capability errors |
 | `src/drilling_intelligence/ui/survey_page.py` | 167 | `Exception` | reported | surfaced non-modally |
 | `src/drilling_intelligence/ui/worker.py` | 70 | `Exception` | reported | thread boundary reports failures without hiding them |
 | `src/drilling_intelligence/ui/worker.py` | 130 | `Exception` | reported | report unexpected worker failures to the UI |
@@ -174,5 +175,5 @@ to be found by somebody else.
 | kind | count |
 | --- | --- |
 | re-raised | 18 |
-| reported | 102 |
+| reported | 103 |
 | suppressed | 40 |

@@ -143,6 +143,110 @@ class ReviewController:
                 for row in rows
             ]
 
+    def create_demo_workspace(self, root: str) -> dict[str, Any]:
+        """Create a clearly-labelled SYNTHETIC demo workspace for trying the app.
+
+        Every row is marked synthetic in name/notes/provenance. No real
+        engineering values are supplied: the demo program uses the structure-only
+        17-section template, the procedure is generated from it, the DDR draft
+        and NPT row carry SYNTHETIC wording.
+        """
+        from ..config import Settings
+        from ..wells.workspace import Workspace
+
+        root_path = Path(root)
+        root_path.mkdir(parents=True, exist_ok=True)
+        config_path = root_path / "settings.toml"
+        if not config_path.exists():
+            config_path.write_text(
+                '[workspace]\nname = "SYNTHETIC DEMO WORKSPACE (not real data)"\n', encoding="utf-8"
+            )
+        settings = Settings.load(config_path)
+        ws = Workspace.create(
+            root_path / "workspace", settings, name="SYNTHETIC DEMO (not real data)"
+        )
+        demo = {"synthetic": True, "label": "SYNTHETIC DEMO WORKSPACE - not real data"}
+        with ws.database.unit_of_work() as session:
+            from ..engineering.authoring import EngineeringAuthoringService
+            from ..engineering.templates import create_from_template
+            from ..operations.repository import OperationsRepository
+            from ..wells.repository import WellRepository
+
+            repo = WellRepository(session)
+            company = repo.get_or_create_company("SYNTHETIC Demo Co", code="SYN-DEMO")
+            project = repo.get_or_create_project("SYNTHETIC Demo Project", company=company)
+            field = repo.get_or_create_field("SYNTHETIC Demo Field", project=project)
+            well = repo.create_well(
+                "SYNTHETIC-DEMO-1",
+                project_id=project.id,
+                field_id=field.id,
+                notes="SYNTHETIC DEMO WELL - not real data",
+                attributes={"synthetic": True},
+            )
+            for seq, (name, hole) in enumerate(
+                (
+                    ("SYNTHETIC 17 1/2 in", 17.5),
+                    ("SYNTHETIC 12 1/4 in", 12.25),
+                    ("SYNTHETIC 8 1/2 in", 8.5),
+                ),
+                start=1,
+            ):
+                repo.get_or_create_section(
+                    well,
+                    name,
+                    sequence=seq,
+                    hole_size_in=hole,
+                    attributes={"synthetic": True},
+                )
+            svc = EngineeringAuthoringService(session)
+            program = create_from_template(
+                svc,
+                "program",
+                "professional_drilling_program_17",
+                content={
+                    "title": "SYNTHETIC demo program (not real data)",
+                    "code": "SYN-DEMO-DRP",
+                    "author": "synthetic-demo",
+                    "well_id": well.id,
+                },
+            )
+            procedure = svc.generate_procedure_from_program(
+                program.id,
+                title="SYNTHETIC demo procedure (not real data)",
+                code="SYN-DEMO-PROC",
+                created_by="synthetic-demo",
+            )
+            OperationsRepository(session).record_npt(
+                well_id=well.id,
+                category="SYNTHETIC",
+                description="SYNTHETIC demo NPT entry - not real data",
+                duration_hours=1.0,
+                duration_basis="STATED",
+                provenance=[{"synthetic": True, "note": "seeded by demo workspace"}],
+            )
+        # the DDR service opens its own unit of work, so it runs after the seed commits
+        from ..operations.ddr import DdrAuthoringService
+
+        DdrAuthoringService(ws.database).create_draft(
+            well_id=well.id,
+            report_date="2026-01-05",
+            report_number="SYN-DEMO-001",
+            shift="day",
+            summary="SYNTHETIC demo daily report - not real data.",
+            activities=[],
+            actor="synthetic-demo",
+            reason="seed synthetic demo workspace",
+        )
+        return {
+            "root": str(root_path),
+            "workspace": str(root_path / "workspace"),
+            "well_id": well.id,
+            "well_name": well.name,
+            "program_id": program.id,
+            "procedure_id": procedure.id,
+            **demo,
+        }
+
     def export_workspace_summary(self, path: str, well_id: str = "") -> dict[str, Any]:
         """Write a JSON snapshot of the read-only workspace views for one well.
 
