@@ -464,9 +464,10 @@ def test_template_library_browser_shows_versioned_families(qt_app, workspace) ->
     try:
         _select_navigation_page(window, "Template Library")
         page = window.template_library_page
-        assert page.family_list.count() == 2
+        assert page.family_list.count() == 3
         texts = [page.family_list.item(i).text() for i in range(page.family_list.count())]
         assert any("drilling_program" in t and "current v2" in t for t in texts)
+        assert any("professional_drilling_program" in t and "current v1" in t for t in texts)
         page.family_list.setCurrentRow(
             next(i for i in range(page.family_list.count()) if "drilling_program" in texts[i])
         )
