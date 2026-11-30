@@ -150,8 +150,6 @@ class ReviewController:
         all read from registry rows - nothing is inferred. Used by the Well
         Workspace 'Module connections' panel.
         """
-        from ..engineering.repository import EngineeringRepository
-
         workspace = self._require_workspace()
         wells = self.list_wells()
         active = self.resolve_well(well_id) if well_id else (wells[0].well_id if wells else "")
