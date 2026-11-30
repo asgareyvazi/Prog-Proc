@@ -379,6 +379,15 @@ class ProgramBuilderPage(_AuthoringPageBase):
         self.target_save_button.clicked.connect(self._save_target)
         target_form.addRow(self.target_save_button)
         right_layout.addWidget(target_box)
+
+        completeness_box = QGroupBox("Completeness panel (structural only - not an approval)")
+        completeness_layout = QVBoxLayout(completeness_box)
+        self.completeness_list = QListWidget()
+        completeness_layout.addWidget(self.completeness_list)
+        self.completeness_summary = QLabel("No Program selected.")
+        self.completeness_summary.setWordWrap(True)
+        completeness_layout.addWidget(self.completeness_summary)
+        right_layout.addWidget(completeness_box)
         splitter.addWidget(right)
         root.addWidget(splitter, 1)
 
@@ -486,6 +495,44 @@ class ProgramBuilderPage(_AuthoringPageBase):
         self._notify(
             f"{self._record.code or '-'} rev {self._record.revision} — {self._record.status}"
             + (" (current)" if self._record.is_current else " (historical)")
+        )
+        self._refresh_completeness()
+
+    def _refresh_completeness(self, validation: dict[str, Any] | None = None) -> None:
+        """Render the per-section completeness panel from stored states.
+
+        Structural completeness only: a fully "complete" panel is not engineering
+        adequacy and never implies approval.
+        """
+        if self._program_id is None:
+            self.completeness_list.clear()
+            self.completeness_summary.setText("No Program selected.")
+            return
+        try:
+            with _workspace_session(self._workspace()) as session:
+                repo, service = self._services(session)
+                sections = repo.list_program_sections(self._program_id)
+                if validation is None:
+                    validation = service.validate_program(self._program_id)
+        except Exception:  # noqa: BLE001 - panel degrades to a notice, never crashes the page
+            self.completeness_summary.setText("Completeness unavailable.")
+            return
+        self.completeness_list.clear()
+        states: dict[str, int] = {}
+        for sec in sections:
+            state = str(sec.completion_state)
+            states[state] = states.get(state, 0) + 1
+            self.completeness_list.addItem(f"{sec.sequence}. {sec.title} — {state}")
+        if not sections:
+            self.completeness_list.addItem("(no sections yet)")
+        targets = validation.get("missing", [])
+        unresolved = validation.get("unresolved_sections", [])
+        ready = validation.get("ready_for_review")
+        parts = [f"{k}: {v}" for k, v in sorted(states.items())]
+        self.completeness_summary.setText(
+            f"Sections {len(sections)} ({', '.join(parts) if parts else 'none'}) · "
+            f"missing={targets or '[]'} · unresolved={unresolved or '[]'} · "
+            f"ready_for_review={ready}. Structural only - approval is not implied."
         )
 
     # -- target editor -----------------------------------------------------
@@ -724,6 +771,7 @@ class ProgramBuilderPage(_AuthoringPageBase):
                 result = service.validate_program(self._program_id)
             ready = result.get("ready_for_review")
             missing = result.get("missing", [])
+            self._refresh_completeness(result)
             self._notify(
                 f"Structural validation: ready_for_review={ready}; missing={missing}. "
                 "This is not a technical approval."

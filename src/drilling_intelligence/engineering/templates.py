@@ -97,7 +97,61 @@ TEMPLATE_FAMILIES: dict[str, dict[str, Any]] = {
             },
         ],
     },
+    "professional_drilling_program": {
+        "family": "professional_drilling_program",
+        "description": (
+            "Professional 17-section (A-Q) drilling program structure. Structure only; "
+            "no engineering values are supplied by the template."
+        ),
+        "versions": [
+            {
+                "version": 1,
+                "status": "CURRENT",
+                "template": "professional_drilling_program_17",
+                "note": "First release of the 17-section A-Q professional program skeleton.",
+            },
+        ],
+    },
 }
+
+#: Professional 17-section (A-R) program skeleton (structure only, no engineering values).
+PROGRAM_TEMPLATES["professional_drilling_program_17"] = {
+    "description": (
+        "Professional drilling program skeleton with 17 lettered sections A-Q. Structure "
+        "only; every engineering value must be entered from a controlled source or an "
+        "explicit owner decision, per section."
+    ),
+    "sections": [
+        ("a_cover", "A - Cover and document control"),
+        ("b_design_basis", "B - Design basis and references"),
+        ("c_well_profile", "C - Well profile and prognosis"),
+        ("d_hole_casing", "D - Hole and casing program"),
+        ("e_mud", "E - Mud program"),
+        ("f_bit_bha", "F - Bit and BHA selection"),
+        ("g_hydraulics", "G - Hydraulics plan (structure only; values owner-gated)"),
+        ("h_survey", "H - Survey program"),
+        ("i_cementing", "I - Cementing program"),
+        ("j_well_control", "J - Well control"),
+        ("k_hse", "K - HSE plan"),
+        ("l_risks", "L - Risk register"),
+        ("m_time_cost", "M - Time and cost estimate"),
+        ("n_logistics", "N - Logistics and contingencies"),
+        ("o_ddr", "O - DDR reconciliation and reporting"),
+        ("p_roles", "P - Roles, responsibilities and communications"),
+        ("q_records", "Q - Records, closeout, revision history and approvals"),
+    ],
+}
+
+#: Families that belong to each normalized record kind.
+_FAMILIES_BY_KIND: dict[str, tuple[str, ...]] = {
+    "program": ("drilling_program", "professional_drilling_program"),
+    "procedure": ("operational_procedure",),
+}
+
+
+def _families_for_kind(singular: str) -> dict[str, Any]:
+    return {name: TEMPLATE_FAMILIES[name] for name in _FAMILIES_BY_KIND[singular]}
+
 
 #: v2 program template body (structure only).
 PROGRAM_TEMPLATES["standard_drilling_program_v2"] = {
@@ -114,12 +168,7 @@ def list_template_families(kind: str | None = None) -> dict[str, Any]:
     """List template families with their immutable version history."""
     families = TEMPLATE_FAMILIES
     if kind is not None:
-        normalized = normalize_kind(kind)
-        families = {
-            k: v
-            for k, v in families.items()
-            if k == ("drilling_program" if normalized == "program" else "operational_procedure")
-        }
+        families = _families_for_kind(normalize_kind(kind))
     out: dict[str, Any] = {}
     for name, fam in families.items():
         current = max(
@@ -210,33 +259,38 @@ def resolve_template_for_create(
     hash for provenance.
     """
     singular = normalize_kind(kind)
-    family = "drilling_program" if singular == "program" else "operational_procedure"
     catalog = PROGRAM_TEMPLATES if singular == "program" else PROCEDURE_TEMPLATES
     if template_name not in catalog:
         raise ValidationError(
             f"unknown {singular} template", available=sorted(catalog), got=template_name
         )
+    families = _families_for_kind(singular)
+    family = next(
+        (
+            name
+            for name, fam in families.items()
+            if any(v["template"] == template_name for v in fam["versions"])
+        ),
+        None,
+    )
     if template_version is None:
         # An explicit template name selects the version that actually contains it; when the
         # name is the CURRENT template this is the current version, and when it is a
         # superseded name it is that superseded version (explicit selection only).
-        matches = [
-            v for v in TEMPLATE_FAMILIES[family]["versions"] if v["template"] == template_name
-        ]
-        if not matches:
+        matches = [v for v in families[family]["versions"] if v["template"] == template_name]
+        if family is None or not matches:
             raise ValidationError(
                 "template name does not belong to any version of this family",
-                family=family,
                 requested_template=template_name,
             )
         version = max(matches, key=lambda v: v["version"])
         if version["status"] != "CURRENT" and any(
             v["status"] == "CURRENT" and v["template"] == template_name
-            for v in TEMPLATE_FAMILIES[family]["versions"]
+            for v in families[family]["versions"]
         ):
             version = next(
                 v
-                for v in TEMPLATE_FAMILIES[family]["versions"]
+                for v in families[family]["versions"]
                 if v["template"] == template_name and v["status"] == "CURRENT"
             )
     else:
@@ -250,7 +304,12 @@ def resolve_template_for_create(
                 requested_template=template_name,
             )
     spec = (PROGRAM_TEMPLATES if singular == "program" else PROCEDURE_TEMPLATES)[template_name]
-    return {**version, "definition_hash": template_definition_hash(spec), "spec": spec}
+    return {
+        **version,
+        "family": family,
+        "definition_hash": template_definition_hash(spec),
+        "spec": spec,
+    }
 
 
 def list_templates(kind: str) -> dict[str, Any]:
@@ -284,7 +343,7 @@ def create_from_template(
     singular = normalize_kind(kind)
     resolved = resolve_template_for_create(singular, template_name, template_version)
     spec = resolved["spec"]
-    family = "drilling_program" if singular == "program" else "operational_procedure"
+    family = resolved["family"]
     author_key = "author" if singular == "program" else "created_by"
     title = content.get("title")
     author = content.get(author_key)
