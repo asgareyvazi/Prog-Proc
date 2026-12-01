@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import MetaData, column, create_engine, func, inspect, select, text
+from sqlalchemy import MetaData, Table, column, create_engine, func, inspect, select, text
 from sqlalchemy import table as sqltable
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
@@ -525,10 +525,6 @@ def test_the_downgrade_removes_the_domain_and_keeps_the_workspace(tmp_path) -> N
     proves ``downgrade`` was written that way, and that a person who upgraded, decided against it and rolled
     back is left with the workspace they had rather than a half-removed schema.
     """
-    from sqlalchemy.orm import Session
-
-    from drilling_intelligence.database.models import NptRecord
-
     path = tmp_path / "reverse.db"
     url = f"sqlite:///{path}"
     engine = create_engine(url)
@@ -542,19 +538,29 @@ def test_the_downgrade_removes_the_domain_and_keeps_the_workspace(tmp_path) -> N
     try:
         upgrade(engine, "0004")
         before = snapshot(engine)
-        with Session(engine) as session:
-            session.add(
-                NptRecord(
+        # Use the actual 0004 table shape; ORM metadata describes the later 0031 head.
+        migration_metadata = MetaData()
+        npt_table = Table("npt_record", migration_metadata, autoload_with=engine)
+        well_table = Table("well", migration_metadata, autoload_with=engine)
+        with engine.begin() as connection:
+            connection.execute(
+                npt_table.insert().values(
                     id=new_id("npt"),
-                    well_id=session.execute(
-                        select(table(engine, "well").columns.id).limit(1)
-                    ).scalar_one(),
+                    well_id=connection.execute(select(well_table.columns.id).limit(1)).scalar_one(),
                     category="other",
                     description="trip time",
                     duration_hours=1.5,
+                    duration_basis="STATED",
+                    root_cause_status="UNKNOWN",
+                    immediate_cause_status="UNKNOWN",
+                    cost_impact_unit="USD",
+                    status="CANDIDATE",
+                    origin="MANUAL",
+                    created_by="migration-test",
+                    created_at=datetime.now(UTC),
+                    updated_at=datetime.now(UTC),
                 )
             )
-            session.commit()
         assert count(engine, "npt_record") == 1
 
         status = upgrade(engine, "0003", allow_downgrade=True)

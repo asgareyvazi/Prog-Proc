@@ -45,6 +45,7 @@ LATER_MIGRATION_COLUMNS = (
     "well_operation.is_current",  # 0026
     "procedure_record.program_revision_id",  # 0028
     "procedure_record.program_link_status",  # 0028
+    "npt_record.lifecycle_status",  # 0031
 )
 #: Tables migrations after this one create.  Listed rather than tolerated, so a parity test still
 #: detects a table that went missing rather than one that merely arrived late.
@@ -109,6 +110,7 @@ SNAPSHOT_EXCLUDED_COLUMNS = {
         }
     ),
     "well_operation": frozenset({"is_current"}),
+    "npt_record": frozenset({"lifecycle_status"}),
 }
 
 

@@ -152,12 +152,15 @@ hours are summed per record: if two files describe one event, both are counted, 
 
 $ drillintel records list --table npt --field "North Cormorant"
 5 npt row(s)
-id                              category          started_at         duration_hours  duration_basis  root_cause_status  status
-npt-db7b138d4684430891e691d3a   stuck_pipe        2025-04-02T00:00   22.25         STATED      UNKNOWN         CANDIDATE
-npt-7998ec7a481f488face5c459f   stuck_pipe        2025-06-13T00:00   6.5           STATED      UNKNOWN         CANDIDATE
-npt-6154d612bba044e78817af844   equipment_failu   2025-06-14T00:00   12            STATED      UNKNOWN         CANDIDATE
-npt-008058fa78d54c979aabf7ece   other             -                  12            STATED      UNKNOWN         CANDIDATE
-npt-880a5f7e4bd9479cbb6835177   other             -                  6.5           STATED      UNKNOWN         CANDIDATE
+id                              category          started_at         duration_hours  duration_basis  root_cause_status  lifecycle_status  status
+npt-db7b138d4684430891e691d3   stuck_pipe        2025-04-02T00:00   22.25         STATED      UNKNOWN         UNKNOWN           CANDIDATE
+npt-7998ec7a481f488face5c459f   stuck_pipe        2025-06-13T00:00   6.5           STATED      UNKNOWN         UNKNOWN           CANDIDATE
+npt-6154d612bba044e78817af844   equipment_failu   2025-06-14T00:00   12            STATED      UNKNOWN         UNKNOWN           CANDIDATE
+npt-008058fa78d54c979aabf7ece   other             -                  12            STATED      UNKNOWN         UNKNOWN           CANDIDATE
+npt-880a5f7e4bd9479cbb6835177   other             -                  6.5           STATED      UNKNOWN         UNKNOWN           CANDIDATE
+
+`status` is the confirmation/review state; `lifecycle_status` is separately `OPEN`, `CLOSED` or `UNKNOWN`.
+Legacy rows stay `UNKNOWN` because event closure cannot be inferred from duration or confirmation. Filter the two independently, e.g. `--status CANDIDATE --lifecycle-status OPEN`.
 ```
 
 The last line of that table is the whole design in one cell: `CANDIDATE`, because a promotion is a proposal

@@ -989,6 +989,7 @@ class MainWindow(QMainWindow):
                     ("started_at", "Started", 160),
                     ("duration_hours", "Hours", 80),
                     ("duration_basis", "Basis", 90),
+                    ("lifecycle_status", "Event lifecycle", 130),
                 )
             )
         )
@@ -1397,6 +1398,7 @@ class MainWindow(QMainWindow):
                     ("started_at", "Started", 150),
                     ("duration_hours", "Hours (stored)", 110),
                     ("duration_basis", "Basis", 90),
+                    ("lifecycle_status", "Event lifecycle", 130),
                 )
             )
         )

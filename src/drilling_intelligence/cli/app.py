@@ -2380,6 +2380,8 @@ def _records_list(args: argparse.Namespace, workspace: Workspace) -> int:
     from ..operations.repository import OperationsRepository
 
     # ``records list`` (the default): one query, one table, the filters that table understands.
+    if getattr(args, "lifecycle_status", "") and args.table != "npt":
+        raise DrillingIntelligenceError("--lifecycle-status is only valid for --table npt")
     scope = _scope(args, workspace)
     with workspace.database.session() as session:
         repository = OperationsRepository(session)
@@ -2481,6 +2483,7 @@ _LIST_COLUMNS: dict[str, list[tuple[str, int]]] = {
         ("duration_hours", 12),
         ("duration_basis", 10),
         ("root_cause_status", 14),
+        ("lifecycle_status", 16),
         ("status", 12),
     ],
     "problem": [
@@ -2596,6 +2599,7 @@ def _list_records(repository: Any, args: argparse.Namespace, scope: dict[str, st
             until=args.until,
             category=args.category or "",
             root_cause_status=args.cause or "",
+            lifecycle_status=getattr(args, "lifecycle_status", "") or "",
             **common,
             **scope,
         )
@@ -4243,6 +4247,12 @@ def _add_records_command(sub: Any, common: list[argparse.ArgumentParser]) -> Non
             )
             action.add_argument("--limit", type=int, default=50, help="at most N rows (default 50)")
         if name == "list":
+            action.add_argument(
+                "--lifecycle-status",
+                choices=("OPEN", "CLOSED", "UNKNOWN"),
+                default="",
+                help="filter NPT event lifecycle independently of confirmation status",
+            )
             action.add_argument(
                 "--include-history",
                 action="store_true",

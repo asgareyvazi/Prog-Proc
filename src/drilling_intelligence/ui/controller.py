@@ -1004,13 +1004,14 @@ class ReviewController:
                 "started_at": n.started_at.isoformat() if n.started_at else n.started_at_text,
                 "duration_hours": n.duration_hours,
                 "duration_basis": n.duration_basis,
+                "lifecycle_status": str(getattr(n, "lifecycle_status", "UNKNOWN") or "UNKNOWN"),
                 "report_id": n.report_id,
                 "status": str(getattr(n, "status", "") or ""),
             }
             for n in npt
         ]
-        # "Open" means the NPT event is still CANDIDATE - no human has confirmed or rejected
-        # it yet. A stated duration is NOT an open/closed signal; the confirmation status is.
+        # This legacy UI bucket means awaiting human review (confirmation status CANDIDATE),
+        # not that the operational event is OPEN; event lifecycle is shown separately below.
         out["open_npt"] = [row for row in out["npt"] if row["status"] == "CANDIDATE"]
         out["problems_count"] = len(ops.list_problems(well_id=active, limit=500))
         with workspace.database.read_only() as session:
@@ -1094,8 +1095,8 @@ class ReviewController:
             reports = ddr.list_reports(active, include_history=False) if active else []
             summary["latest_ddr"] = reports[-1] if reports else None
             summary["ddr_count"] = len(reports)
-            # open NPT = still CANDIDATE (no human confirmation/rejection yet); one
-            # semantic shared with operations_overview(). status="OPEN" matched nothing.
+            # Candidate NPTs are still awaiting human review. That confirmation state is distinct
+            # from the event's OPEN/CLOSED/UNKNOWN lifecycle_status.
             ops = OperationalService.for_workspace(workspace)
             npts = ops.list_npt(well_id=active, status="CANDIDATE") if active else []
             summary["open_npt_count"] = len(npts)
@@ -1105,6 +1106,7 @@ class ReviewController:
                     "category": n.category,
                     "started_at": str(n.started_at) if n.started_at else None,
                     "duration_hours": n.duration_hours,
+                    "lifecycle_status": str(getattr(n, "lifecycle_status", "UNKNOWN") or "UNKNOWN"),
                     "status": n.status,
                 }
                 for n in npts[:20]

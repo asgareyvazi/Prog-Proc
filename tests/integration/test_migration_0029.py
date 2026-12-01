@@ -115,8 +115,8 @@ def test_0029_round_trip_preserves_schema_and_data(tmp_path) -> None:
     before_schema = _schema_objects(db)
     assert len(before_rows) == 3
 
-    # 0028 -> 0029
-    upgrade(eng, "head")
+    # 0028 -> 0030, exercising 0029 on the way and preserving the established 0030 contract.
+    upgrade(eng, "0030")
     assert current_revision(eng) == "0030"
     con = sqlite3.connect(db)
     cols = {r[1] for r in con.execute("PRAGMA table_info(procedure_step)")}
@@ -195,9 +195,9 @@ def test_0029_round_trip_preserves_schema_and_data(tmp_path) -> None:
     con.close()
     eng.dispose()
 
-    # 0028 -> 0029 again: contract restored
+    # 0028 -> 0030 again: the 0029 contract is restored
     eng = _open(tmp_path, "rt.db")
-    upgrade(eng, "head")
+    upgrade(eng, "0030")
     assert current_revision(eng) == "0030"
     con = sqlite3.connect(db)
     cols = {r[1] for r in con.execute("PRAGMA table_info(procedure_step)")}
@@ -217,5 +217,5 @@ def test_0029_repeated_upgrade_is_idempotent(tmp_path) -> None:
     eng = _open(tmp_path, "idem.db")
     upgrade(eng, "head")
     upgrade(eng, "head")  # repeated upgrade must be a no-op
-    assert current_revision(eng) == "0030"
+    assert current_revision(eng) == "0031"
     eng.dispose()

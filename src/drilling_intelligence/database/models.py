@@ -1641,6 +1641,7 @@ class NptRecord(Base, TimestampMixin):
         Index("ix_npt_category", "category", "well_id"),
         Index("ix_npt_event", "event_id"),
         Index("ix_npt_version", "document_version_id"),
+        Index("ix_npt_lifecycle", "well_id", "lifecycle_status"),
         UniqueConstraint("identity_key", name="uq_npt_identity"),
         CheckConstraint(
             "duration_hours IS NULL OR duration_hours >= 0",
@@ -1695,6 +1696,8 @@ class NptRecord(Base, TimestampMixin):
         ForeignKey("knowledge_item.id", ondelete="SET NULL")
     )
     status: Mapped[str] = mapped_column(String(24), default="CANDIDATE", nullable=False)
+    #: Independent event lifecycle, not a proxy for human confirmation/review state.
+    lifecycle_status: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
     #: 0-1: how much the *record* is trusted, distinct from how sure the cause is.
     confidence: Mapped[float | None] = mapped_column(Float)
     provenance: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, default=list)

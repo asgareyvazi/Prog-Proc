@@ -82,6 +82,7 @@ LATER_MIGRATION_COLUMNS = (
     "well_operation.is_current",  # 0026
     "procedure_record.program_revision_id",  # 0028
     "procedure_record.program_link_status",  # 0028
+    "npt_record.lifecycle_status",  # 0031
 )
 LATER_MIGRATION_TABLES = (  # includes 0030  # 0007, 0010, 0011, 0014, 0015, 0024, 0025, 0026, 0027
     "intake_queue_item",

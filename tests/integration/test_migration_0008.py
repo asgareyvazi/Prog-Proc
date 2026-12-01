@@ -67,6 +67,7 @@ LATER_MIGRATION_COLUMNS = (
     "well_operation.is_current",  # 0026
     "procedure_record.program_revision_id",  # 0028
     "procedure_record.program_link_status",  # 0028
+    "npt_record.lifecycle_status",  # 0031
 )
 
 #: (subject_key, expected kind, expected id).  Each row is a real shape the platform can hold.

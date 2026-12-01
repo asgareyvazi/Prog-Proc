@@ -86,6 +86,7 @@ _SECONDS_PER_HOUR = 3600.0
 #: The bases a caller may claim on an NPT row (see
 #: :class:`~drilling_intelligence.core.enums.DurationBasis`, whose members are these strings).
 _DURATION_BASES: frozenset[str] = frozenset({"STATED", "MEASURED", "DERIVED"})
+_NPT_LIFECYCLE_STATUSES: frozenset[str] = frozenset({"OPEN", "CLOSED", "UNKNOWN"})
 
 #: Document classifications that describe a day's work, and so can become a :class:`DdrReport`.
 REPORT_CLASSIFICATIONS: frozenset[str] = frozenset(
@@ -970,6 +971,7 @@ class OperationsRepository:
         duration_hours: float | None = None,
         duration_text: str = "",
         duration_basis: str = "STATED",
+        lifecycle_status: str = "UNKNOWN",
         cause: str = "",
         immediate_cause: str = "",
         immediate_cause_status: str = "",
@@ -1018,6 +1020,12 @@ class OperationsRepository:
             raise ValidationError(
                 f"duration_basis {basis!r} is not a basis",
                 allowed=sorted(_DURATION_BASES),
+            )
+        lifecycle = str(lifecycle_status or "UNKNOWN").strip().upper()
+        if lifecycle not in _NPT_LIFECYCLE_STATUSES:
+            raise ValidationError(
+                f"lifecycle_status {lifecycle!r} is not an NPT event lifecycle state",
+                allowed=sorted(_NPT_LIFECYCLE_STATUSES),
             )
         if measured is None and start and end:
             if end < start:
@@ -1069,6 +1077,7 @@ class OperationsRepository:
             service_company_id=service_company_id or None,
             equipment_item_id=equipment_item_id or None,
             status=str(getattr(status, "value", status)),
+            lifecycle_status=lifecycle,
             confidence=None if confidence is None else float(confidence),
             provenance=[dict(item) for item in provenance or ()],
             origin=str(getattr(origin, "value", origin)),
@@ -1107,6 +1116,7 @@ class OperationsRepository:
         operation_id: str = "",
         status: str = "",
         root_cause_status: str = "",
+        lifecycle_status: str = "",
         since: object = None,
         until: object = None,
         limit: int = 500,
@@ -1125,6 +1135,7 @@ class OperationsRepository:
             (NptRecord.operation_id, operation_id),
             (NptRecord.status, status),
             (NptRecord.root_cause_status, root_cause_status),
+            (NptRecord.lifecycle_status, lifecycle_status),
         ):
             if value:
                 statement = statement.where(column == str(value))

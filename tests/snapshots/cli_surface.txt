@@ -621,6 +621,7 @@ command  records list
     arg --category dest=category type=- nargs=None default=None required=False choices=- action=_StoreAction
     arg --cause dest=cause type=- nargs=None default=None required=False choices=- action=_StoreAction
     arg --limit dest=limit type=int nargs=None default=50 required=False choices=- action=_StoreAction
+    arg --lifecycle-status dest=lifecycle_status type=- nargs=None default='' required=False choices=CLOSED|OPEN|UNKNOWN action=_StoreAction
     arg --include-history dest=include_history type=- nargs=0 default=False required=False choices=- action=_StoreTrueAction
 command  records summary
   prog drillintel records summary
