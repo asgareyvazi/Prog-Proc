@@ -2375,6 +2375,54 @@ def _records_summary(args: argparse.Namespace, workspace: Workspace) -> int:
     return 0
 
 
+def _records_npt_lifecycle(args: argparse.Namespace, workspace: Workspace) -> int:
+    """Explicitly change an NPT event's operational lifecycle, without changing review state."""
+    from ..operations.service import OperationalService
+
+    service = OperationalService.for_workspace(workspace)
+    result = service.transition_npt_lifecycle(
+        args.id,
+        args.status,
+        expected_status=args.expected_status,
+        actor=args.by,
+        reason=args.reason,
+    )
+    _emit(
+        result,
+        as_json=args.json,
+        lines=[
+            f"NPT {result['npt_record_id']} lifecycle: {result['from_status']} -> "
+            f"{result['to_status']} (by {result['actor']})",
+            f"confirmation/review status unchanged: {result['status']}",
+            f"reason: {result['reason']}",
+        ],
+    )
+    return 0
+
+
+def _records_npt_lifecycle_history(args: argparse.Namespace, workspace: Workspace) -> int:
+    """Read the append-only NPT event lifecycle transition history."""
+    from ..operations.service import OperationalService
+
+    rows = OperationalService.for_workspace(workspace).npt_lifecycle_history(args.id)
+    _emit(
+        {"npt_record_id": args.id, "count": len(rows), "events": rows},
+        as_json=args.json,
+        lines=[
+            f"{len(rows)} lifecycle transition(s) for NPT {args.id}",
+            *(
+                [
+                    f"{row['created_at']} {row['from_status']} -> {row['to_status']} "
+                    f"by {row['actor']}: {row['reason']}"
+                    for row in rows
+                ]
+                or ["no explicit lifecycle transitions recorded"]
+            ),
+        ],
+    )
+    return 0
+
+
 def _records_list(args: argparse.Namespace, workspace: Workspace) -> int:
     """The ``records list`` action - the default when no action is given."""
     from ..operations.repository import OperationsRepository
@@ -2420,6 +2468,10 @@ def command_records(args: argparse.Namespace) -> int:
         action = str(getattr(args, "action", "") or "")
         if action == "review":
             return _records_review(args, workspace)
+        if action == "lifecycle":
+            return _records_npt_lifecycle(args, workspace)
+        if action == "lifecycle-history":
+            return _records_npt_lifecycle_history(args, workspace)
         if action == "promote":
             return _records_promote(args, workspace)
         if action == "rollup":
@@ -4159,8 +4211,27 @@ def _add_records_command(sub: Any, common: list[argparse.ArgumentParser]) -> Non
             "plan-actual",
             "each section's planned numbers beside the ones it achieved, and which side is missing",
         ),
+        ("lifecycle", "make an attributed, audited NPT OPEN/CLOSED transition"),
+        ("lifecycle-history", "inspect an NPT event's append-only lifecycle history"),
     ):
         action = records_sub.add_parser(name, help=help_text, parents=[common])
+        if name == "lifecycle":
+            action.add_argument("--id", required=True, help="NPT record id")
+            action.add_argument("--status", required=True, choices=("OPEN", "CLOSED"))
+            action.add_argument(
+                "--expected-status",
+                required=True,
+                choices=("OPEN", "CLOSED", "UNKNOWN"),
+                help="state you observed; protects against a stale transition",
+            )
+            action.add_argument("--by", required=True, help="actor making the operational decision")
+            action.add_argument("--reason", required=True, help="reason for the lifecycle change")
+            action.set_defaults(handler=command_records)
+            continue
+        if name == "lifecycle-history":
+            action.add_argument("--id", required=True, help="NPT record id")
+            action.set_defaults(handler=command_records)
+            continue
         if name == "review":
             action.add_argument("--well", required=True, help="the well to inspect (id or name)")
             action.add_argument(
@@ -4182,7 +4253,14 @@ def _add_records_command(sub: Any, common: list[argparse.ArgumentParser]) -> Non
             )
             action.set_defaults(handler=command_records)
             continue
-        if name not in ("promote", "impact", "rollup", "plan-actual"):
+        if name not in (
+            "promote",
+            "impact",
+            "rollup",
+            "plan-actual",
+            "lifecycle",
+            "lifecycle-history",
+        ):
             action.add_argument(
                 "--table",
                 choices=sorted(_LIST_COLUMNS),

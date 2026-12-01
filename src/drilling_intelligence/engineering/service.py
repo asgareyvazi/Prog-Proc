@@ -41,6 +41,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.enums import CalculationStatus, KnowledgeOrigin, RecordState
@@ -48,7 +49,15 @@ from ..core.errors import ValidationError
 from ..core.hashing import sha256_text
 from ..core.ids import SubjectKey, normalize_property, normalize_state
 from ..core.units import UnitError, resolve_unit
-from ..database.models import Calculation, Document, DocumentVersion, NptRecord, Well
+from ..database.models import (
+    Calculation,
+    Document,
+    DocumentVersion,
+    NptRecord,
+    SurveyRun,
+    SurveyStation,
+    Well,
+)
 from ..operations.repository import OperationsRepository
 from .repository import EngineeringRepository
 from .trajectory import TRAJECTORY_METHOD_ID
@@ -81,6 +90,7 @@ def execute_calculation(
     *,
     well_id: str,
     method_id: str,
+    inputs: Mapping[str, Any] | None = None,
     created_by: str = "system",
 ) -> Any:
     """Execute a calculation only when its method is in the approved registry.
@@ -97,8 +107,28 @@ def execute_calculation(
             approved=sorted(APPROVED_CALCULATION_METHODS),
         )
     service = EngineeringService(database=database)
-    calc, _created = service.record_npt_rollup(well_id=well_id, created_by=created_by)
-    return calc
+    if method_id == NPT_ROLLUP_METHOD_ID:
+        calc, _created = service.record_npt_rollup(well_id=well_id, created_by=created_by)
+        return calc
+    if method_id == TRAJECTORY_METHOD_ID:
+        if not isinstance(inputs, Mapping):
+            raise ValidationError(
+                "trajectory dispatch requires an input mapping containing stations",
+                method_id=method_id,
+            )
+        calc, _created = service.record_trajectory_calculation(
+            well_id=well_id,
+            stations=list(inputs.get("stations") or []),
+            north_reference=str(inputs.get("north_reference") or ""),
+            datum=str(inputs.get("datum") or ""),
+            vertical_section_azimuth_deg=inputs.get("vertical_section_azimuth_deg"),
+            survey_run_id=str(inputs.get("survey_run_id") or ""),
+            tie_in=inputs.get("tie_in"),
+            created_by=created_by,
+            supersedes_id=str(inputs.get("supersedes_id") or ""),
+        )
+        return calc
+    raise ValidationError("approved calculation method has no executor", method_id=method_id)
 
 
 #: Bumped when the *arithmetic* changes, never when unrelated code moves.  It is part of the identity, so
@@ -175,17 +205,17 @@ class EngineeringService:
         datum: str = "",
         vertical_section_azimuth_deg: float | None = None,
         survey_run_id: str = "",
+        tie_in: Mapping[str, Any] | None = None,
         created_by: str = "system",
         supersedes_id: str = "",
         session: Session | None = None,
-    ) -> tuple[Any, bool]:
-        """Run minimum-curvature V1 over a station snapshot and persist the result.
+    ) -> tuple[Calculation, bool]:
+        """Persist a method-versioned minimum-curvature result and its exact survey snapshot.
 
-        The station list is snapshotted verbatim into the calculation inputs, so the
-        result stays reproducible even if the survey run is later revised. The method
-        is refused unless it is in APPROVED_CALCULATION_METHODS.
+        If ``survey_run_id`` is supplied, every station must identify a row in that exact run.
+        The run and original station values are preserved beside the editable calculation inputs;
+        promoted source rows are never changed by trajectory editing.
         """
-        from ..core.errors import ValidationError
         from .trajectory import (
             StationInput,
             minimum_curvature,
@@ -199,67 +229,275 @@ class EngineeringService:
                 method_id=TRAJECTORY_METHOD_ID,
                 approved=sorted(APPROVED_CALCULATION_METHODS),
             )
-        parsed = [
-            StationInput(
-                md=float(item["md"]),
-                inclination_deg=float(item["inclination_deg"]),
-                azimuth_deg=float(item["azimuth_deg"]),
-                md_unit=str(item.get("md_unit") or "m"),
-                source_reference=str(item.get("source_reference") or ""),
-            )
-            for item in stations
-        ]
+        well_key = str(well_id or "").strip()
+        if not well_key:
+            raise ValidationError("trajectory execution requires a well id")
+        try:
+            parsed = [
+                StationInput(
+                    md=float(item["md"]),
+                    inclination_deg=float(item["inclination_deg"]),
+                    azimuth_deg=float(item["azimuth_deg"]),
+                    md_unit=str(item.get("md_unit") or "m"),
+                    source_reference=str(item.get("source_reference") or ""),
+                )
+                for item in stations
+            ]
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValidationError(
+                "trajectory station inputs need numeric MD, inclination and azimuth",
+                hint="correct the station row and explicitly select its measured-depth unit",
+            ) from error
         issues = validate_stations(parsed)
         if issues:
             raise ValidationError("survey stations failed validation", issues=issues)
-        result = minimum_curvature(
-            parsed,
-            north_reference=north_reference,
-            datum=datum,
-            vertical_section_azimuth_deg=vertical_section_azimuth_deg,
-        )
-        provenance = [
-            {
-                "kind": "trajectory_calculation",
-                "survey_run_id": survey_run_id or None,
-                "station_count": len(parsed),
-                "north_reference": result.north_reference,
-                "datum": result.datum,
-            }
-        ]
+
         with self._session(session) as active:
+            if active.get(Well, well_key) is None:
+                raise ValidationError("no such well for trajectory calculation", well_id=well_key)
+            run_key = str(survey_run_id or "").strip()
+            run = active.get(SurveyRun, run_key) if run_key else None
+            if run_key and (run is None or str(run.well_id) != well_key):
+                raise ValidationError(
+                    "survey run does not belong to the selected well", survey_run_id=run_key
+                )
+
+            source_rows: dict[str, SurveyStation] = {}
+            source_warning: list[str] = []
+            document_id = ""
+            version_id = ""
+            source_sha256 = ""
+            declared_station_ids = [
+                str(item.get("station_id") or "").strip()
+                for item in stations
+                if str(item.get("station_id") or "").strip()
+            ]
+            declared_run_ids = {
+                str(item.get("survey_run_id") or "").strip()
+                for item in stations
+                if str(item.get("survey_run_id") or "").strip()
+            }
+            if not run_key and (declared_station_ids or declared_run_ids):
+                raise ValidationError(
+                    "source SurveyRun station references require selecting their exact SurveyRun",
+                    station_ids=declared_station_ids,
+                    survey_run_ids=sorted(declared_run_ids),
+                )
+            if run_key and declared_run_ids - {run_key}:
+                raise ValidationError(
+                    "station provenance names a different SurveyRun than the selected run",
+                    survey_run_id=run_key,
+                    supplied_run_ids=sorted(declared_run_ids),
+                )
+            if run is not None:
+                station_ids = declared_station_ids
+                if not station_ids:
+                    raise ValidationError(
+                        "a calculation from a SurveyRun must include at least one member station row id",
+                        survey_run_id=run_key,
+                    )
+                if len(station_ids) != len(set(station_ids)):
+                    raise ValidationError(
+                        "a SurveyRun station may appear only once", survey_run_id=run_key
+                    )
+                source_rows = {
+                    row.id: row
+                    for row in active.scalars(
+                        select(SurveyStation).where(
+                            SurveyStation.survey_run_id == run_key,
+                            SurveyStation.well_id == well_key,
+                            SurveyStation.id.in_(station_ids),
+                        )
+                    )
+                }
+                if set(source_rows) != set(station_ids):
+                    raise ValidationError(
+                        "one or more calculation station ids are not members of the selected SurveyRun",
+                        survey_run_id=run_key,
+                        supplied=station_ids,
+                        found=sorted(source_rows),
+                    )
+                manual_station_count = len(parsed) - len(source_rows)
+                if manual_station_count > 0:
+                    source_warning.append(
+                        f"calculation includes {manual_station_count} station(s) not attached to the selected SurveyRun"
+                    )
+                if not bool(run.is_current):
+                    source_warning.append(
+                        "selected SurveyRun is not current; calculation retains that exact revision"
+                    )
+                if str(run.status or "").upper() != "CONFIRMED":
+                    source_warning.append(
+                        f"selected SurveyRun review status is {run.status}; calculation is not source-qualified"
+                    )
+                if int(run.station_count or 0) != len(source_rows):
+                    source_warning.append(
+                        f"SurveyRun declares {run.station_count} stations but {len(source_rows)} were selected"
+                    )
+                version_id = str(run.document_version_id or "").strip()
+                document_id = str(run.document_id or "").strip()
+                if version_id:
+                    version = active.get(DocumentVersion, version_id)
+                    if version is None:
+                        raise ValidationError(
+                            "survey run cites a missing source document version",
+                            survey_run_id=run_key,
+                            document_version_id=version_id,
+                        )
+                    document_id = document_id or str(version.document_id or "")
+                    if str(version.document_id or "") != document_id:
+                        raise ValidationError(
+                            "survey run source document/version linkage is inconsistent"
+                        )
+                    source_sha256 = str(version.sha256 or "")
+                    if not _valid_sha256(source_sha256):
+                        source_warning.append("source document version has no valid SHA-256")
+                    if document_id and active.get(Document, document_id) is None:
+                        raise ValidationError(
+                            "survey run source document is not registered", document_id=document_id
+                        )
+
+            result = minimum_curvature(
+                parsed,
+                north_reference=north_reference,
+                datum=datum,
+                vertical_section_azimuth_deg=vertical_section_azimuth_deg,
+                tie_in=tie_in,
+            )
+            source_provenance: list[dict[str, Any]] = []
+            station_snapshot: list[dict[str, Any]] = []
+            for station_input, item in zip(parsed, stations, strict=True):
+                station_id = str(item.get("station_id") or "").strip()
+                source_row = source_rows.get(station_id)
+                item_source = {
+                    "source_reference": station_input.source_reference,
+                    "source_sha256": str(item.get("source_sha256") or source_sha256 or ""),
+                    "source_row_number": item.get("source_row_number"),
+                    "survey_station_id": station_id or None,
+                    "survey_run_id": run_key if source_row is not None else None,
+                }
+                if source_row is not None:
+                    source_md_unit = str(source_row.md_unit or "")
+                    original_numeric = (
+                        source_row.md_value,
+                        source_row.inclination_value,
+                        source_row.azimuth_value,
+                    )
+                    input_numeric = (
+                        station_input.md,
+                        station_input.inclination_deg,
+                        station_input.azimuth_deg,
+                    )
+                    input_differs_from_source = (
+                        source_md_unit.strip().lower() != station_input.md_unit.strip().lower()
+                        or any(value is None for value in original_numeric)
+                        or tuple(float(value) for value in original_numeric if value is not None)
+                        != input_numeric
+                    )
+                    item_source["input_differs_from_source"] = input_differs_from_source
+                    if input_differs_from_source:
+                        source_warning.append(
+                            f"survey station {station_id} was edited or its unit differs from the source row"
+                        )
+                    item_source["source_original"] = {
+                        "md": source_row.md_value,
+                        "md_unit": source_row.md_unit,
+                        "inclination_deg": source_row.inclination_value,
+                        "inclination_unit": source_row.inclination_unit,
+                        "azimuth_deg": source_row.azimuth_value,
+                        "azimuth_unit": source_row.azimuth_unit,
+                        "station_number_text": source_row.station_number_text,
+                        "quality": source_row.quality,
+                        "confirmation_status": source_row.status,
+                        "document_id": source_row.document_id,
+                        "document_version_id": source_row.document_version_id,
+                        "locator_ref": str((source_row.attributes or {}).get("locator_ref") or ""),
+                    }
+                    source_provenance.append(
+                        {
+                            "kind": "survey_station",
+                            "survey_run_id": run_key,
+                            "survey_station_id": station_id,
+                            "document_id": source_row.document_id,
+                            "document_version_id": source_row.document_version_id,
+                            "source_sha256": source_sha256,
+                            "input_differs_from_source": input_differs_from_source,
+                            "locator_ref": str(
+                                (source_row.attributes or {}).get("locator_ref") or ""
+                            ),
+                        }
+                    )
+                elif item.get("source_reference") or item.get("source_sha256"):
+                    source_provenance.append({"kind": "survey_input", **item_source})
+                station_snapshot.append(
+                    {
+                        "md": station_input.md,
+                        "md_unit": station_input.md_unit,
+                        "inclination_deg": station_input.inclination_deg,
+                        "azimuth_deg": station_input.azimuth_deg,
+                        **item_source,
+                    }
+                )
+            provenance = [
+                {
+                    "kind": "trajectory_calculation",
+                    "survey_run_id": run_key or None,
+                    "document_id": document_id or None,
+                    "document_version_id": version_id or None,
+                    "source_sha256": source_sha256 or None,
+                    "station_count": len(parsed),
+                    "coordinate_mode": result.coordinate_mode,
+                },
+                *source_provenance,
+            ]
+            if result.tie_in is not None:
+                provenance.append(
+                    {
+                        "kind": "declared_trajectory_tie_in",
+                        **vars(result.tie_in),
+                        "source_verified": False,
+                    }
+                )
+                source_warning.append(
+                    "absolute tie-in values were declared for this calculation and were not source-verified"
+                )
+            tie_snapshot = vars(result.tie_in) if result.tie_in is not None else None
             row, created = EngineeringRepository(active).record_calculation(
                 method_id=result.method_id,
                 method_version=result.method_version,
-                calculation_type="well_trajectory",
+                calculation_type="directional_trajectory",
                 record_state=RecordState.ACTUAL,
-                well_id=well_id,
-                section_id="",
+                well_id=well_key,
                 inputs={
-                    "stations": [
-                        {
-                            "md": s.md,
-                            "md_unit": s.md_unit,
-                            "inclination_deg": s.inclination_deg,
-                            "azimuth_deg": s.azimuth_deg,
-                            "source_reference": s.source_reference,
-                        }
-                        for s in parsed
-                    ],
+                    "survey_run_id": run_key or None,
+                    "stations": station_snapshot,
                     "north_reference": result.north_reference,
                     "datum": result.datum,
                     "vertical_section_azimuth_deg": result.vertical_section_azimuth_deg,
+                    "coordinate_mode": result.coordinate_mode,
+                    "coordinate_reference": result.coordinate_reference,
+                    "tie_in": tie_snapshot,
                 },
                 outputs=result_to_dict(result),
                 assumptions=list(result.assumptions),
                 validation={
                     "method": "minimum-curvature",
-                    "stations": len(parsed),
-                    "issues": issues,
-                    "warnings": list(result.warnings),
+                    "station_count": len(parsed),
+                    "coordinate_mode": result.coordinate_mode,
+                    "source_run_confirmed": bool(run and str(run.status).upper() == "CONFIRMED"),
+                    "source_run_current": bool(run and run.is_current),
+                    "source_warnings": source_warning,
+                    "warnings": [*list(result.warnings), *source_warning],
+                    "qualification_status": "NOT_QUALIFIED",
                 },
                 provenance=provenance,
                 status=CalculationStatus.COMPUTED,
+                origin=KnowledgeOrigin.DERIVED.value
+                if source_provenance
+                else KnowledgeOrigin.MANUAL.value,
+                document_id=document_id,
+                document_version_id=version_id,
+                triggered_by="engineering.trajectory",
                 supersedes_id=supersedes_id or None,
                 created_by=created_by,
             )

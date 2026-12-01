@@ -447,7 +447,9 @@ class MainWindow(QMainWindow):
         for key, title in (
             ("latest_ddr", "Latest DDR"),
             ("drilling_status", "Drilling status"),
-            ("open_npt", "Open NPT events"),
+            ("open_npt", "Open operational NPT"),
+            ("awaiting_npt_review", "NPT awaiting review"),
+            ("unknown_npt", "NPT lifecycle unknown"),
             ("ddr_count", "DDR reports"),
             ("programs", "Program revisions"),
             ("procedures", "Procedures (LINKED/STALE)"),
@@ -507,6 +509,8 @@ class MainWindow(QMainWindow):
             k["latest_ddr"].setText("—")
             k["drilling_status"].setText("no DDR yet")
         k["open_npt"].setText(str(summary.get("open_npt_count", 0)))
+        k["awaiting_npt_review"].setText(str(summary.get("awaiting_review_npt_count", 0)))
+        k["unknown_npt"].setText(str(summary.get("unknown_npt_lifecycle_count", 0)))
         k["ddr_count"].setText(str(summary.get("ddr_count", 0)))
         programs = summary.get("programs", [])
         k["programs"].setText(
@@ -624,6 +628,8 @@ class MainWindow(QMainWindow):
             ("procedures", "Procedures"),
             ("ddrs", "Daily DDRs"),
             ("npt", "Open NPT"),
+            ("npt_review", "NPT awaiting review"),
+            ("npt_unknown", "NPT lifecycle unknown"),
             ("surveys", "Survey runs"),
         ):
             label = QLabel("—")
@@ -715,6 +721,8 @@ class MainWindow(QMainWindow):
             else "—"
         )
         self.well_links["npt"].setText(str(summary.get("open_npt_count", 0)))
+        self.well_links["npt_review"].setText(str(summary.get("awaiting_review_npt_count", 0)))
+        self.well_links["npt_unknown"].setText(str(summary.get("unknown_npt_lifecycle_count", 0)))
         runs = summary.get("survey_runs", [])
         self.well_links["surveys"].setText(
             "; ".join(
@@ -984,16 +992,29 @@ class MainWindow(QMainWindow):
             tuple(
                 TableColumn(key, title, width)
                 for key, title, width in (
-                    ("category", "Category", 160),
-                    ("description", "Description", 260),
+                    ("id", "Record ID", 220),
+                    ("category", "Category", 140),
+                    ("description", "Description", 240),
                     ("started_at", "Started", 160),
                     ("duration_hours", "Hours", 80),
                     ("duration_basis", "Basis", 90),
+                    ("status", "Review status", 110),
                     ("lifecycle_status", "Event lifecycle", 130),
                 )
             )
         )
+        self.npt_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.npt_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         npt_layout.addWidget(self.npt_table)
+        npt_actions = QHBoxLayout()
+        self.npt_transition_button = QPushButton("Change event lifecycle…")
+        self.npt_transition_button.clicked.connect(self._transition_selected_npt)
+        self.npt_history_button = QPushButton("Lifecycle history…")
+        self.npt_history_button.clicked.connect(self._show_selected_npt_history)
+        npt_actions.addWidget(self.npt_transition_button)
+        npt_actions.addWidget(self.npt_history_button)
+        npt_actions.addStretch(1)
+        npt_layout.addLayout(npt_actions)
         layout.addWidget(npt_box)
         self.pages.addWidget(page)
 
@@ -1034,6 +1055,78 @@ class MainWindow(QMainWindow):
         self.ops_problems_label.setText(f"Problems: {overview.get('problems_count', 0)}")
         self.ops_model.set_rows(overview.get("operations", []))
         self.npt_model.set_rows(overview.get("npt", []))
+
+    def _selected_npt_payload(self) -> dict[str, Any] | None:
+        indexes = self.npt_table.selectionModel().selectedRows()
+        return dict(self.npt_model.row_payload(indexes[0].row()) or {}) if indexes else None
+
+    def _transition_selected_npt(self) -> None:
+        from ..core.enums import NPT_LIFECYCLE_TRANSITIONS, NptLifecycleStatus
+
+        row = self._selected_npt_payload()
+        if not row:
+            QMessageBox.information(self, "NPT lifecycle", "Select an NPT event first.")
+            return
+        current = NptLifecycleStatus.parse(row.get("lifecycle_status"))
+        if current is None:
+            QMessageBox.warning(self, "NPT lifecycle", "The stored lifecycle state is invalid.")
+            return
+        choices = [state.value for state in NPT_LIFECYCLE_TRANSITIONS[current]]
+        if not choices:
+            QMessageBox.information(self, "NPT lifecycle", f"{current.value} has no transitions.")
+            return
+        target, accepted = QInputDialog.getItem(
+            self, "Change NPT lifecycle", f"Current state: {current.value}", choices, 0, False
+        )
+        if not accepted:
+            return
+        actor, accepted = QInputDialog.getText(
+            self, "Actor attribution", "Who is making this change?"
+        )
+        if not accepted or not actor.strip():
+            return
+        reason, accepted = QInputDialog.getText(
+            self, "Transition reason", "Operational basis for this lifecycle change:"
+        )
+        if not accepted or not reason.strip():
+            return
+        try:
+            result = self.controller.transition_npt_lifecycle(
+                str(row["id"]),
+                str(target),
+                expected_status=current.value,
+                actor=actor,
+                reason=reason,
+            )
+            self.status_label.setText(
+                f"NPT {row['id']} lifecycle: {result['from_status']} → {result['to_status']} "
+                f"(recorded for {actor.strip()}). Review status {result['status']} is unchanged."
+            )
+            self._refresh_operations()
+            self._refresh_dashboard()
+            self._refresh_well_workspace()
+        except DrillingIntelligenceError as exc:
+            QMessageBox.warning(self, "NPT lifecycle transition refused", str(exc))
+
+    def _show_selected_npt_history(self) -> None:
+        row = self._selected_npt_payload()
+        if not row:
+            QMessageBox.information(self, "NPT lifecycle history", "Select an NPT event first.")
+            return
+        try:
+            history = self.controller.npt_lifecycle_history(str(row["id"]))
+            lines = [
+                f"{item['created_at']}  {item['from_status']} → {item['to_status']}\n"
+                f"  by {item['actor']}: {item['reason']}"
+                for item in history
+            ]
+            QMessageBox.information(
+                self,
+                "NPT lifecycle history",
+                "No explicit lifecycle transitions recorded." if not lines else "\n\n".join(lines),
+            )
+        except DrillingIntelligenceError as exc:
+            QMessageBox.warning(self, "NPT lifecycle history unavailable", str(exc))
 
     def _build_engineering_modules_page(self) -> None:
         """Phase 5: one tab per engineering module, rows exactly as stored in the registry."""

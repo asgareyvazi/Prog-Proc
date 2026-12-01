@@ -367,6 +367,21 @@ class SourceAuthority(StrEnumLike):
 
 
 # --------------------------------------------------------------------------- operations
+class NptLifecycleStatus(StrEnumLike):
+    """Operational event lifecycle; separate from confirmation/review status."""
+
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+    UNKNOWN = "UNKNOWN"
+
+
+NPT_LIFECYCLE_TRANSITIONS: dict[NptLifecycleStatus, tuple[NptLifecycleStatus, ...]] = {
+    NptLifecycleStatus.UNKNOWN: (NptLifecycleStatus.OPEN, NptLifecycleStatus.CLOSED),
+    NptLifecycleStatus.OPEN: (NptLifecycleStatus.CLOSED,),
+    NptLifecycleStatus.CLOSED: (NptLifecycleStatus.OPEN,),
+}
+
+
 class ConfirmationStatus(StrEnumLike):
     """How sure the platform is that a record it made is right.
 

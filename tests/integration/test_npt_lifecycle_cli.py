@@ -17,8 +17,27 @@ def test_records_list_filters_npt_lifecycle_without_overloading_confirmation(wor
             select(NptRecord).where(NptRecord.well_id == well_id).order_by(NptRecord.id)
         )
         assert row is not None
-        row.lifecycle_status = "OPEN"
-        session.commit()
+        record_id = row.id
+    transition = call(
+        workspace,
+        "records",
+        "lifecycle",
+        "--id",
+        record_id,
+        "--status",
+        "OPEN",
+        "--expected-status",
+        "UNKNOWN",
+        "--by",
+        "test engineer",
+        "--reason",
+        "exercise the independent lifecycle filter",
+    )
+    assert transition["lifecycle_status"] == "OPEN"
+    assert transition["status"] == "CANDIDATE"
+    history = call(workspace, "records", "lifecycle-history", "--id", record_id)
+    assert history["count"] == 1
+    assert history["events"][0]["actor"] == "test engineer"
 
     open_rows = call(
         workspace,

@@ -713,6 +713,30 @@ command  records plan-actual
     arg --program dest=program type=- nargs=None default='' required=False choices=- action=_StoreAction
     arg --section dest=section type=- nargs=None default='' required=False choices=- action=_StoreAction
     arg --metric dest=metric type=- nargs=None default='' required=False choices=- action=_StoreAction
+command  records lifecycle
+  prog drillintel records lifecycle
+  description -
+  handler command_records
+    arg -h,--help dest=help type=- nargs=0 default=<suppress> required=False choices=- action=_HelpAction
+    arg --config dest=config type=- nargs=None default=<suppress> required=False choices=- action=_StoreAction
+    arg --workspace dest=workspace type=- nargs=None default=<suppress> required=False choices=- action=_StoreAction
+    arg --json dest=json type=- nargs=0 default=<suppress> required=False choices=- action=_StoreTrueAction
+    arg --debug dest=debug type=- nargs=0 default=<suppress> required=False choices=- action=_StoreTrueAction
+    arg --id dest=id type=- nargs=None default=None required=True choices=- action=_StoreAction
+    arg --status dest=status type=- nargs=None default=None required=True choices=CLOSED|OPEN action=_StoreAction
+    arg --expected-status dest=expected_status type=- nargs=None default=None required=True choices=CLOSED|OPEN|UNKNOWN action=_StoreAction
+    arg --by dest=by type=- nargs=None default=None required=True choices=- action=_StoreAction
+    arg --reason dest=reason type=- nargs=None default=None required=True choices=- action=_StoreAction
+command  records lifecycle-history
+  prog drillintel records lifecycle-history
+  description -
+  handler command_records
+    arg -h,--help dest=help type=- nargs=0 default=<suppress> required=False choices=- action=_HelpAction
+    arg --config dest=config type=- nargs=None default=<suppress> required=False choices=- action=_StoreAction
+    arg --workspace dest=workspace type=- nargs=None default=<suppress> required=False choices=- action=_StoreAction
+    arg --json dest=json type=- nargs=0 default=<suppress> required=False choices=- action=_StoreTrueAction
+    arg --debug dest=debug type=- nargs=0 default=<suppress> required=False choices=- action=_StoreTrueAction
+    arg --id dest=id type=- nargs=None default=None required=True choices=- action=_StoreAction
 command  fields
   prog drillintel fields
   description -

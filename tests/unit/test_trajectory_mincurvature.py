@@ -54,14 +54,12 @@ def test_build_case_against_independent_vector_model() -> None:
     u2 = (math.sin(i2) * math.cos(a2), math.sin(i2) * math.sin(a2), -math.cos(i2))
     beta = math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(u1, u2, strict=True)))))
     radius = 1000.0 / beta
-    # displacement magnitude = 2*R*sin(beta/2); direction = normalized (u2 - u1)
-    # displacement of a circular arc points along the bisector (u1 + u2), magnitude 2R sin(beta/2)
+    # displacement magnitude = 2*R*sin(beta/2); direction = normalized (u1 + u2)
     bis = tuple(u1[k] + u2[k] for k in range(3))
     bis_len = math.sqrt(sum(c * c for c in bis))
     disp = 2 * radius * math.sin(beta / 2)
-    # u = (sin i cos a, sin i sin a, cos i) -> components are (NORTH, EAST, UP)
     n, e, up = (disp * c / bis_len for c in bis)
-    tvd = -up  # UP is negative while drilling down, so TVD = -DeltaUP
+    tvd = -up
     last = r.stations[-1]
     assert abs(last.easting - e) < 1e-6
     assert abs(last.northing - n) < 1e-6
@@ -81,10 +79,8 @@ def test_closure_consistency_and_vs_default() -> None:
         abs(last.closure_azimuth_deg - math.degrees(math.atan2(last.easting, last.northing)) % 360)
         < TOL
     )
-    # default VS azimuth = final closure azimuth, recorded as an assumption
     assert r.vertical_section_azimuth_deg == last.closure_azimuth_deg
     assert any("closure azimuth" in a for a in r.assumptions)
-    # explicit VS azimuth is honored
     r2 = minimum_curvature(
         [StationInput(0, 0, 0), StationInput(500, 20, 10)], vertical_section_azimuth_deg=0.0
     )
@@ -92,33 +88,78 @@ def test_closure_consistency_and_vs_default() -> None:
     assert abs(r2.stations[-1].vertical_section - r2.stations[-1].northing) < TOL
 
 
-def test_unit_declaration_is_required_and_never_guessed() -> None:
+def test_unit_declaration_and_exact_cross_unit_normalization() -> None:
     with pytest.raises(ValidationError, match="unsupported MD unit"):
         minimum_curvature(
             [StationInput(0, 0, 0, md_unit="furlongs"), StationInput(1, 0, 0, md_unit="furlongs")]
         )
-    r = minimum_curvature(
-        [StationInput(0, 0, 0, md_unit="ft"), StationInput(1000, 0, 0, md_unit="ft")]
+    metres = minimum_curvature([StationInput(0, 0, 0), StationInput(30.48, 10, 0)])
+    assert metres.stations[-1].dogleg_severity_per_100ft == pytest.approx(
+        metres.stations[-1].dogleg_severity * 30.48
     )
-    assert r.md_unit == "ft"
-    assert abs(r.final_tvd - 1000.0) < TOL  # computed in the declared unit, no silent conversion
+    feet = minimum_curvature(
+        [StationInput(0, 0, 0, md_unit="ft"), StationInput(100, 10, 0, md_unit="ft")]
+    )
+    assert feet.stations[-1].dogleg_severity_per_30m == pytest.approx(
+        feet.stations[-1].dogleg_severity * (30.0 / 0.3048)
+    )
+    assert feet.stations[-1].dogleg_severity_per_100ft == pytest.approx(
+        feet.stations[-1].dogleg_severity * 100.0
+    )
+
+
+def test_explicit_tie_in_sets_absolute_origin_and_converts_units() -> None:
+    result = minimum_curvature(
+        [StationInput(0, 0, 0, md_unit="ft"), StationInput(100, 0, 0, md_unit="ft")],
+        north_reference="grid",
+        datum="owner-declared datum",
+        tie_in={
+            "tvd": 1000,
+            "northing": 2000,
+            "easting": 3000,
+            "unit": "m",
+            "coordinate_reference": "owner-declared CRS",
+            "source_reference": "approved tie-in record",
+        },
+    )
+    first, last = result.stations
+    assert result.coordinate_mode == "ABSOLUTE"
+    assert first.tvd == pytest.approx(1000 / 0.3048)
+    assert first.northing == pytest.approx(2000 / 0.3048)
+    assert first.easting == pytest.approx(3000 / 0.3048)
+    assert last.tvd == pytest.approx(first.tvd + 100)
+    assert result.coordinate_reference == "owner-declared CRS"
+    assert result.tie_in and result.tie_in.source_reference == "approved tie-in record"
+
+
+def test_absolute_coordinates_require_explicit_crs_datum_and_north_reference() -> None:
+    with pytest.raises(ValidationError, match="tie-in CRS"):
+        minimum_curvature(
+            [StationInput(0, 0, 0), StationInput(100, 0, 0)],
+            tie_in={"tvd": 0, "northing": 0, "easting": 0, "unit": "m", "coordinate_reference": ""},
+        )
+    with pytest.raises(ValidationError, match="north_reference"):
+        minimum_curvature(
+            [StationInput(0, 0, 0), StationInput(100, 0, 0)], north_reference="unspecified"
+        )
+
+
+def test_near_antiparallel_directions_are_refused() -> None:
+    with pytest.raises(ValidationError, match="antiparallel"):
+        minimum_curvature([StationInput(0, 0, 0), StationInput(100, 180, 0)])
 
 
 def test_invalid_inputs_are_refused() -> None:
-    # non-monotonic MD
     issues = validate_stations(
         [StationInput(0, 0, 0), StationInput(500, 0, 0), StationInput(400, 0, 0)]
     )
     assert any("decreases" in i for i in issues)
-    # duplicate MD
     issues = validate_stations([StationInput(0, 0, 0), StationInput(0, 5, 5)])
     assert any("duplicate" in i for i in issues)
-    # inclination / azimuth range
     issues = validate_stations([StationInput(0, 0, 0), StationInput(100, 181, 0)])
     assert any("inclination" in i for i in issues)
     issues = validate_stations([StationInput(0, 0, 0), StationInput(100, 10, 360)])
     assert any("azimuth" in i for i in issues)
-    # too few stations
     assert validate_stations([StationInput(0, 0, 0)]) != []
     with pytest.raises(ValidationError, match="failed validation"):
         minimum_curvature([StationInput(0, 0, 0), StationInput(100, 200, 0)])
@@ -147,24 +188,41 @@ def test_persisted_calculation_keeps_input_snapshot(workspace) -> None:
     assert TRAJECTORY_METHOD_ID in APPROVED_CALCULATION_METHODS
     with workspace.database.unit_of_work() as session:
         well = WellRepository(session).create_well(name="TRAJ-1")
-        wid = well.id
-    svc = EngineeringService.for_workspace(workspace)
+        well_id = well.id
+    service = EngineeringService.for_workspace(workspace)
     stations = [
         {"md": 0, "inclination_deg": 0, "azimuth_deg": 0, "md_unit": "m"},
         {"md": 1000, "inclination_deg": 30, "azimuth_deg": 90, "md_unit": "m"},
     ]
-    calc, created = svc.record_trajectory_calculation(
-        well_id=wid, stations=stations, north_reference="grid", created_by="tester"
+    calculation, created = service.record_trajectory_calculation(
+        well_id=well_id, stations=stations, north_reference="grid", created_by="tester"
     )
     assert created
     assert (
-        calc.method_id == TRAJECTORY_METHOD_ID and calc.method_version == TRAJECTORY_METHOD_VERSION
+        calculation.method_id == TRAJECTORY_METHOD_ID
+        and calculation.method_version == TRAJECTORY_METHOD_VERSION
     )
-    # input snapshot preserved verbatim -> recompute from the record reproduces the output
-    replayed = minimum_curvature([StationInput(**s) for s in calc.inputs["stations"]])
-    assert abs(replayed.final_tvd - calc.outputs["final_tvd"]) < 1e-9
-    assert calc.outputs["md_unit"] == "m"
-    # reading the record back through the repository returns the same values
+    inputs = calculation.inputs
+    replayed = minimum_curvature(
+        [
+            StationInput(
+                md=station["md"],
+                inclination_deg=station["inclination_deg"],
+                azimuth_deg=station["azimuth_deg"],
+                md_unit=station["md_unit"],
+                source_reference=station["source_reference"],
+            )
+            for station in inputs["stations"]
+        ],
+        north_reference=inputs["north_reference"],
+        datum=inputs["datum"],
+        vertical_section_azimuth_deg=inputs["vertical_section_azimuth_deg"],
+        tie_in=inputs["tie_in"],
+    )
+    assert abs(replayed.final_tvd - calculation.outputs["final_tvd"]) < 1e-9
+    assert calculation.outputs["md_unit"] == "m"
     with workspace.database.read_only() as session:
-        back = EngineeringRepository(session).get_calculation(calc.id)
-    assert back.outputs["final_tvd"] == calc.outputs["final_tvd"]
+        back = EngineeringRepository(session).get_calculation(calculation.id)
+    assert back.outputs["final_tvd"] == calculation.outputs["final_tvd"]
+    assert back.validation["qualification_status"] == "NOT_QUALIFIED"
+    assert back.inputs["stations"] == calculation.inputs["stations"]

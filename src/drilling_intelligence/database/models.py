@@ -1698,6 +1698,8 @@ class NptRecord(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(24), default="CANDIDATE", nullable=False)
     #: Independent event lifecycle, not a proxy for human confirmation/review state.
     lifecycle_status: Mapped[str] = mapped_column(String(16), default="UNKNOWN", nullable=False)
+    #: Points at the append-only event that most recently changed lifecycle_status.
+    lifecycle_event_id: Mapped[str | None] = mapped_column(String(36))
     #: 0-1: how much the *record* is trusted, distinct from how sure the cause is.
     confidence: Mapped[float | None] = mapped_column(Float)
     provenance: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, default=list)
@@ -1713,6 +1715,79 @@ class NptRecord(Base, TimestampMixin):
     @property
     def duration_known(self) -> bool:
         return self.duration_hours is not None
+
+
+class NptLifecycleEvent(Base, TimestampMixin):
+    """Append-only, attributed transition of an NPT event lifecycle overlay."""
+
+    __tablename__ = "npt_lifecycle_event"
+    __table_args__ = (
+        CheckConstraint(
+            "from_status IN ('OPEN', 'CLOSED', 'UNKNOWN')",
+            name="ck_npt_lifecycle_event_from_status",
+        ),
+        CheckConstraint(
+            "to_status IN ('OPEN', 'CLOSED', 'UNKNOWN')",
+            name="ck_npt_lifecycle_event_to_status",
+        ),
+        Index("ix_npt_lifecycle_event_record", "npt_record_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    npt_record_id: Mapped[str] = mapped_column(
+        ForeignKey("npt_record.id", ondelete="CASCADE"), nullable=False
+    )
+    from_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    to_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor: Mapped[str] = mapped_column(String(200), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+# The NPT lifecycle is an overlay: a change to it must point at the immutable event
+# describing the exact old/new states. This keeps ORM-created and migrated schemas aligned.
+for _ddl in (
+    "CREATE TRIGGER IF NOT EXISTS trg_npt_lifecycle_event_insert_guard "
+    "BEFORE INSERT ON npt_lifecycle_event "
+    "WHEN trim(NEW.actor) = '' OR trim(NEW.reason) = '' OR NOT EXISTS ("
+    "SELECT 1 FROM npt_record r WHERE r.id = NEW.npt_record_id "
+    "AND r.lifecycle_status = NEW.from_status) OR NOT ("
+    "(NEW.from_status = 'UNKNOWN' AND NEW.to_status IN ('OPEN', 'CLOSED')) OR "
+    "(NEW.from_status = 'OPEN' AND NEW.to_status = 'CLOSED') OR "
+    "(NEW.from_status = 'CLOSED' AND NEW.to_status = 'OPEN')) BEGIN "
+    "SELECT RAISE(ABORT, 'invalid NPT lifecycle transition event'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_npt_lifecycle_status_insert "
+    "BEFORE INSERT ON npt_record "
+    "WHEN NEW.lifecycle_status NOT IN ('OPEN', 'CLOSED', 'UNKNOWN') BEGIN "
+    "SELECT RAISE(ABORT, 'invalid NPT lifecycle state'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_npt_lifecycle_status_update "
+    "BEFORE UPDATE OF lifecycle_status ON npt_record "
+    "WHEN NEW.lifecycle_status NOT IN ('OPEN', 'CLOSED', 'UNKNOWN') BEGIN "
+    "SELECT RAISE(ABORT, 'invalid NPT lifecycle state'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_npt_lifecycle_audit_required "
+    "BEFORE UPDATE OF lifecycle_status ON npt_record "
+    "WHEN NEW.lifecycle_status != OLD.lifecycle_status "
+    "AND NEW.lifecycle_status IN ('OPEN', 'CLOSED', 'UNKNOWN') BEGIN "
+    "SELECT CASE WHEN NEW.lifecycle_event_id IS NULL OR "
+    "NEW.lifecycle_event_id = OLD.lifecycle_event_id OR NOT EXISTS ("
+    "SELECT 1 FROM npt_lifecycle_event e WHERE e.id = NEW.lifecycle_event_id "
+    "AND e.npt_record_id = OLD.id AND e.from_status = OLD.lifecycle_status "
+    "AND e.to_status = NEW.lifecycle_status AND julianday(e.created_at) >= julianday(OLD.updated_at)"
+    ") THEN RAISE(ABORT, 'NPT lifecycle transition requires a matching audited event') END; END",
+    "CREATE TRIGGER IF NOT EXISTS trg_npt_lifecycle_pointer_guard "
+    "BEFORE UPDATE OF lifecycle_event_id ON npt_record "
+    "WHEN NEW.lifecycle_status = OLD.lifecycle_status "
+    "AND NEW.lifecycle_event_id IS NOT OLD.lifecycle_event_id BEGIN "
+    "SELECT RAISE(ABORT, 'NPT lifecycle event pointer changes only with lifecycle status'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_npt_lifecycle_event_no_update BEFORE UPDATE ON npt_lifecycle_event "
+    "BEGIN SELECT RAISE(ABORT, 'npt_lifecycle_event is append-only: updates are forbidden'); END",
+    "CREATE TRIGGER IF NOT EXISTS trg_npt_lifecycle_event_no_delete BEFORE DELETE ON npt_lifecycle_event "
+    "BEGIN SELECT RAISE(ABORT, 'npt_lifecycle_event is append-only: deletes are forbidden'); END",
+):
+    event.listen(
+        NptLifecycleEvent.__table__,
+        "after_create",
+        DDL(_ddl).execute_if(dialect="sqlite"),
+    )
 
 
 class ProblemDefinition(Base, TimestampMixin):

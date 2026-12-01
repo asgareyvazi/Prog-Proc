@@ -68,6 +68,7 @@ LATER_MIGRATION_COLUMNS = (
     "procedure_record.program_revision_id",  # 0028
     "procedure_record.program_link_status",  # 0028
     "npt_record.lifecycle_status",  # 0031
+    "npt_record.lifecycle_event_id",  # 0032
 )
 
 #: (subject_key, expected kind, expected id).  Each row is a real shape the platform can hold.
@@ -198,6 +199,7 @@ def test_the_upgrade_adds_the_columns_and_leaves_every_existing_value_alone(tmp_
                     "survey_station",
                     # 0030: append-only DDR candidate dispositions.
                     "ddr_disposition",
+                    "npt_lifecycle_event",
                 )
             ),
             "extra_tables": [],

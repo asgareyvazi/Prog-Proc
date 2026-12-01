@@ -37,7 +37,7 @@ def test_0031_adds_unknown_lifecycle_without_deriving_it_from_confirmation_or_du
     assert tuple(before) == ("CANDIDATE", 2.5)
 
     migrated = upgrade(engine, "head")
-    assert migrated.current == "0031" and current_revision(engine) == "0031"
+    assert migrated.current == "0032" and current_revision(engine) == "0032"
     with workspace.database.session() as session:
         restored = session.get(NptRecord, row_id)
         assert restored is not None

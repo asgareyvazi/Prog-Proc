@@ -744,14 +744,41 @@ class ReviewController:
             ],
         }
 
+    def transition_npt_lifecycle(
+        self,
+        npt_record_id: str,
+        new_status: str,
+        *,
+        expected_status: str,
+        actor: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        from ..operations.service import OperationalService
+
+        return OperationalService.for_workspace(self._require_workspace()).transition_npt_lifecycle(
+            npt_record_id,
+            new_status,
+            expected_status=expected_status,
+            actor=actor,
+            reason=reason,
+        )
+
+    def npt_lifecycle_history(self, npt_record_id: str) -> list[dict[str, Any]]:
+        from ..operations.service import OperationalService
+
+        return OperationalService.for_workspace(self._require_workspace()).npt_lifecycle_history(
+            npt_record_id
+        )
+
     def calculations_overview(self, well_id: str = "") -> dict[str, Any]:
         """Calculation records for one well with their execution gate.
 
-        ``npt.hours_rollup`` V1 is the sole EXECUTABLE method; every other method id
-        is OWNER-GATED (refused by the service gate before any input is read).
+        The method gate is based on the actual dispatch registry: NPT roll-up and minimum
+        curvature are executable; unrelated method IDs remain owner-gated.
         """
         from ..engineering.repository import EngineeringRepository
         from ..engineering.service import APPROVED_CALCULATION_METHODS, NPT_ROLLUP_METHOD_ID
+        from ..engineering.trajectory import TRAJECTORY_METHOD_ID
 
         workspace = self._require_workspace()
         wells = self.list_wells()
@@ -801,7 +828,7 @@ class ReviewController:
             }
             for k, v in sorted(by_method.items())
         ]
-        out["sole_executable"] = NPT_ROLLUP_METHOD_ID
+        out["available_methods"] = [NPT_ROLLUP_METHOD_ID, TRAJECTORY_METHOD_ID]
         return out
 
     def planning_overview(self, well_id: str = "") -> dict[str, Any]:
@@ -977,6 +1004,8 @@ class ReviewController:
             "operations": [],
             "npt": [],
             "open_npt": [],
+            "awaiting_review_npt": [],
+            "npt_lifecycle_counts": {"OPEN": 0, "CLOSED": 0, "UNKNOWN": 0},
             "problems_count": 0,
             "npt_rollup": None,
         }
@@ -1010,9 +1039,12 @@ class ReviewController:
             }
             for n in npt
         ]
-        # This legacy UI bucket means awaiting human review (confirmation status CANDIDATE),
-        # not that the operational event is OPEN; event lifecycle is shown separately below.
-        out["open_npt"] = [row for row in out["npt"] if row["status"] == "CANDIDATE"]
+        out["open_npt"] = [row for row in out["npt"] if row["lifecycle_status"] == "OPEN"]
+        out["awaiting_review_npt"] = [row for row in out["npt"] if row["status"] == "CANDIDATE"]
+        for state in ("OPEN", "CLOSED", "UNKNOWN"):
+            out["npt_lifecycle_counts"][state] = sum(
+                row["lifecycle_status"] == state for row in out["npt"]
+            )
         out["problems_count"] = len(ops.list_problems(well_id=active, limit=500))
         with workspace.database.read_only() as session:
             calcs = EngineeringRepository(session).calculations_for(well_id=active, limit=200)
@@ -1058,6 +1090,9 @@ class ReviewController:
             "active_well_id": active,
             "latest_ddr": None,
             "open_npt_count": 0,
+            "closed_npt_count": 0,
+            "unknown_npt_lifecycle_count": 0,
+            "awaiting_review_npt_count": 0,
             "sections": [],
             "programs": [],
             "procedures": [],
@@ -1095,11 +1130,22 @@ class ReviewController:
             reports = ddr.list_reports(active, include_history=False) if active else []
             summary["latest_ddr"] = reports[-1] if reports else None
             summary["ddr_count"] = len(reports)
-            # Candidate NPTs are still awaiting human review. That confirmation state is distinct
-            # from the event's OPEN/CLOSED/UNKNOWN lifecycle_status.
             ops = OperationalService.for_workspace(workspace)
-            npts = ops.list_npt(well_id=active, status="CANDIDATE") if active else []
-            summary["open_npt_count"] = len(npts)
+            npts = ops.list_npt(well_id=active, limit=500) if active else []
+            summary["open_npt_count"] = sum(
+                str(getattr(n, "lifecycle_status", "UNKNOWN") or "UNKNOWN") == "OPEN" for n in npts
+            )
+            summary["closed_npt_count"] = sum(
+                str(getattr(n, "lifecycle_status", "UNKNOWN") or "UNKNOWN") == "CLOSED"
+                for n in npts
+            )
+            summary["unknown_npt_lifecycle_count"] = sum(
+                str(getattr(n, "lifecycle_status", "UNKNOWN") or "UNKNOWN") == "UNKNOWN"
+                for n in npts
+            )
+            summary["awaiting_review_npt_count"] = sum(
+                str(getattr(n, "status", "") or "") == "CANDIDATE" for n in npts
+            )
             summary["npt_events"] = [
                 {
                     "id": n.id,

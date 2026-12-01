@@ -30,11 +30,13 @@ from sqlalchemy import Select, func, inspect, select
 from sqlalchemy.orm import Session
 
 from ..core.enums import (
+    NPT_LIFECYCLE_TRANSITIONS,
     CauseStatus,
     ConfirmationStatus,
     DocumentClassification,
     KnowledgeOrigin,
     KnowledgeRelationType,
+    NptLifecycleStatus,
     RecordState,
 )
 from ..core.errors import ValidationError
@@ -66,6 +68,7 @@ from ..database.models import (
     HseIncident,
     MudMeasurement,
     MudReport,
+    NptLifecycleEvent,
     NptRecord,
     ProblemDefinition,
     ProblemOccurrence,
@@ -86,7 +89,6 @@ _SECONDS_PER_HOUR = 3600.0
 #: The bases a caller may claim on an NPT row (see
 #: :class:`~drilling_intelligence.core.enums.DurationBasis`, whose members are these strings).
 _DURATION_BASES: frozenset[str] = frozenset({"STATED", "MEASURED", "DERIVED"})
-_NPT_LIFECYCLE_STATUSES: frozenset[str] = frozenset({"OPEN", "CLOSED", "UNKNOWN"})
 
 #: Document classifications that describe a day's work, and so can become a :class:`DdrReport`.
 REPORT_CLASSIFICATIONS: frozenset[str] = frozenset(
@@ -971,7 +973,7 @@ class OperationsRepository:
         duration_hours: float | None = None,
         duration_text: str = "",
         duration_basis: str = "STATED",
-        lifecycle_status: str = "UNKNOWN",
+        lifecycle_status: NptLifecycleStatus | str = NptLifecycleStatus.UNKNOWN,
         cause: str = "",
         immediate_cause: str = "",
         immediate_cause_status: str = "",
@@ -1021,11 +1023,13 @@ class OperationsRepository:
                 f"duration_basis {basis!r} is not a basis",
                 allowed=sorted(_DURATION_BASES),
             )
-        lifecycle = str(lifecycle_status or "UNKNOWN").strip().upper()
-        if lifecycle not in _NPT_LIFECYCLE_STATUSES:
+        lifecycle = NptLifecycleStatus.parse(
+            str(getattr(lifecycle_status, "value", lifecycle_status) or "UNKNOWN").strip().upper()
+        )
+        if lifecycle is None:
             raise ValidationError(
-                f"lifecycle_status {lifecycle!r} is not an NPT event lifecycle state",
-                allowed=sorted(_NPT_LIFECYCLE_STATUSES),
+                f"lifecycle_status {lifecycle_status!r} is not an NPT event lifecycle state",
+                allowed=[state.value for state in NptLifecycleStatus],
             )
         if measured is None and start and end:
             if end < start:
@@ -1077,7 +1081,7 @@ class OperationsRepository:
             service_company_id=service_company_id or None,
             equipment_item_id=equipment_item_id or None,
             status=str(getattr(status, "value", status)),
-            lifecycle_status=lifecycle,
+            lifecycle_status=lifecycle.value,
             confidence=None if confidence is None else float(confidence),
             provenance=[dict(item) for item in provenance or ()],
             origin=str(getattr(origin, "value", origin)),
@@ -1105,6 +1109,72 @@ class OperationsRepository:
             )
         return row
 
+    def transition_npt_lifecycle(
+        self,
+        record_id: str,
+        new_status: NptLifecycleStatus | str,
+        *,
+        expected_status: NptLifecycleStatus | str,
+        actor: str,
+        reason: str,
+    ) -> tuple[NptRecord, NptLifecycleEvent]:
+        """Write one explicit, attributed lifecycle transition with an optimistic state guard."""
+        row = self.session.get(NptRecord, str(record_id))
+        if row is None:
+            raise ValidationError("no such NPT record", npt_record_id=record_id)
+        current = NptLifecycleStatus.parse(str(row.lifecycle_status or "").strip().upper())
+        expected = NptLifecycleStatus.parse(str(expected_status or "").strip().upper())
+        target = NptLifecycleStatus.parse(str(new_status or "").strip().upper())
+        allowed_values = [state.value for state in NptLifecycleStatus]
+        if current is None or expected is None or target is None:
+            raise ValidationError("NPT lifecycle state is invalid", allowed=allowed_values)
+        if current is not expected:
+            raise ValidationError(
+                "NPT lifecycle changed since it was loaded; refresh before retrying",
+                expected=expected.value,
+                current=current.value,
+                npt_record_id=row.id,
+            )
+        actor_value = str(actor or "").strip()
+        reason_value = str(reason or "").strip()
+        if not actor_value or not reason_value:
+            raise ValidationError(
+                "an NPT lifecycle transition requires an actor and a reason",
+                hint="supply both actor attribution and the operational basis for the change",
+            )
+        if target not in NPT_LIFECYCLE_TRANSITIONS[current]:
+            raise ValidationError(
+                f"illegal NPT lifecycle transition {current.value} -> {target.value}",
+                current=current.value,
+                target=target.value,
+                allowed=[value.value for value in NPT_LIFECYCLE_TRANSITIONS[current]],
+            )
+        event_row = NptLifecycleEvent(
+            id=new_id("nptlife"),
+            npt_record_id=row.id,
+            from_status=current.value,
+            to_status=target.value,
+            actor=actor_value,
+            reason=reason_value,
+        )
+        self.session.add(event_row)
+        # The database trigger requires the immutable event to exist before the state update.
+        self.session.flush()
+        row.lifecycle_status = target.value
+        row.lifecycle_event_id = event_row.id
+        self.session.flush()
+        return row, event_row
+
+    def npt_lifecycle_history(self, record_id: str) -> list[NptLifecycleEvent]:
+        if self.session.get(NptRecord, str(record_id)) is None:
+            raise ValidationError("no such NPT record", npt_record_id=record_id)
+        statement = (
+            select(NptLifecycleEvent)
+            .where(NptLifecycleEvent.npt_record_id == str(record_id))
+            .order_by(NptLifecycleEvent.created_at, NptLifecycleEvent.id)
+        )
+        return list(self.session.execute(statement).scalars())
+
     def list_npt(
         self,
         *,
@@ -1121,6 +1191,15 @@ class OperationsRepository:
         until: object = None,
         limit: int = 500,
     ) -> list[NptRecord]:
+        lifecycle_filter = ""
+        if lifecycle_status:
+            lifecycle = NptLifecycleStatus.parse(str(lifecycle_status).strip().upper())
+            if lifecycle is None:
+                raise ValidationError(
+                    f"lifecycle_status {lifecycle_status!r} is not an NPT event lifecycle state",
+                    allowed=[state.value for state in NptLifecycleStatus],
+                )
+            lifecycle_filter = lifecycle.value
         statement: Select = self._scope_statement(
             select(NptRecord),
             NptRecord,
@@ -1135,7 +1214,7 @@ class OperationsRepository:
             (NptRecord.operation_id, operation_id),
             (NptRecord.status, status),
             (NptRecord.root_cause_status, root_cause_status),
-            (NptRecord.lifecycle_status, lifecycle_status),
+            (NptRecord.lifecycle_status, lifecycle_filter),
         ):
             if value:
                 statement = statement.where(column == str(value))
