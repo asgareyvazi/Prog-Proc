@@ -83,7 +83,7 @@ def test_program_builder_creates_edits_and_persists_a_real_program(qt_app, works
         page.target_cost_value_input.setText("98000")
         page.target_cost_unit_input.setText("EUR")
         page.target_source_input.setText("FIXTURE-SRC-UI")
-        page.target_section_key_input.setText("b_design_basis")
+        page.target_section_key_input.setText("design_basis")
         page.target_save_button.click()
         assert "Target saved" in page.status_label.text()
         page.validate_button.click()
@@ -114,7 +114,7 @@ def test_program_builder_creates_edits_and_persists_a_real_program(qt_app, works
             assert t.planned_npt_hours == 4.0
             assert t.planned_cost_value == 98000.0
             assert t.planned_cost_unit == "EUR"
-            assert t.attributes == {"program_section_key": "b_design_basis"}
+            assert t.attributes == {"program_section_key": "design_basis"}
             assert t.provenance == [{"source_reference": "FIXTURE-SRC-UI"}]
     finally:
         window.close()
