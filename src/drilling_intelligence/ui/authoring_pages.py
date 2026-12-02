@@ -362,6 +362,10 @@ class ProgramBuilderPage(_AuthoringPageBase):
         self.target_cost_unit_input = QLineEdit()
         self.target_cost_unit_input.setPlaceholderText("currency/unit, e.g. USD")
         self.target_source_input = QLineEdit()
+        self.target_section_key_input = QLineEdit()
+        self.target_section_key_input.setPlaceholderText(
+            "Exact canonical key, e.g. e_mud (blank means not associated)"
+        )
         target_form.addRow("Target name", self.target_name_input)
         target_form.addRow("Hole size (in)", self.target_hole_input)
         target_form.addRow("Casing program", self.target_casing_input)
@@ -375,6 +379,7 @@ class ProgramBuilderPage(_AuthoringPageBase):
         target_form.addRow("Cost value", self.target_cost_value_input)
         target_form.addRow("Cost currency/unit", self.target_cost_unit_input)
         target_form.addRow("Source reference", self.target_source_input)
+        target_form.addRow("Exact Program section key (optional)", self.target_section_key_input)
         self.target_save_button = QPushButton("Save target")
         self.target_save_button.clicked.connect(self._save_target)
         target_form.addRow(self.target_save_button)
@@ -559,6 +564,10 @@ class ProgramBuilderPage(_AuthoringPageBase):
         if t is None:
             return
         self.target_name_input.setText(t.name or "")
+        self._target_attributes = dict(t.attributes or {})
+        self.target_section_key_input.setText(
+            str(self._target_attributes.get("program_section_key") or "")
+        )
         self.target_hole_input.setText("" if t.hole_size_in is None else str(t.hole_size_in))
         self.target_casing_input.setText(t.casing_program or "")
         self.target_formation_input.setText(t.formation_top or "")
@@ -604,6 +613,13 @@ class ProgramBuilderPage(_AuthoringPageBase):
         }
         source = self.target_source_input.text().strip()
         fields["provenance"] = [{"source_reference": source}] if source else []
+        attributes = dict(getattr(self, "_target_attributes", {}))
+        section_key = self.target_section_key_input.text().strip()
+        if section_key:
+            attributes["program_section_key"] = section_key
+        else:
+            attributes.pop("program_section_key", None)
+        fields["attributes"] = attributes
         return fields
 
     def _add_target(self) -> None:
@@ -967,6 +983,16 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         link_layout.addWidget(self.link_button)
         link_layout.addWidget(self.link_status_label)
         root.addWidget(link_box)
+        mapping_box = QGroupBox("Program-to-Procedure source mapping (not approval)")
+        mapping_layout = QVBoxLayout(mapping_box)
+        self.source_mapping_text = QTextEdit()
+        self.source_mapping_text.setReadOnly(True)
+        self.source_mapping_text.setMaximumHeight(125)
+        self.source_mapping_text.setPlainText(
+            "Open a generated Procedure revision to inspect its section dispositions and exact source links."
+        )
+        mapping_layout.addWidget(self.source_mapping_text)
+        root.addWidget(mapping_box)
         self.link_impact_label = QLabel("Link impact: NONE — no exact Program revision is linked.")
         root.addWidget(self.link_impact_label)
 
@@ -1170,6 +1196,36 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             self._record = repo.get_procedure(self._program_id)
             steps = repo.list_procedure_steps(self._program_id)
             link = service.procedure_program_link(self._program_id)
+        generation = next(
+            (
+                item
+                for item in self._record.provenance or []
+                if isinstance(item, dict) and item.get("event") == "generated_from_program"
+            ),
+            None,
+        )
+        mapping = generation.get("mapping", []) if generation else []
+        if mapping:
+            self.source_mapping_text.setPlainText(
+                "\n".join(
+                    f"{item.get('sequence')}. {item.get('section_key')} — "
+                    f"{item.get('disposition')}"
+                    + (
+                        f" / {item.get('procedure_family')} v{item.get('procedure_family_version')}"
+                        if item.get("procedure_family")
+                        else ""
+                    )
+                    + f" — source: {item.get('source_reference') or 'not stated'}; "
+                    f"explicit targets: {len(item.get('explicitly_associated_target_ids', []))}"
+                    for item in mapping
+                )
+                + "\n\nSource-only/non-operational sections are not converted into instructions. "
+                "All generated steps remain DRAFT and require human technical completion/review."
+            )
+        else:
+            self.source_mapping_text.setPlainText(
+                "No generated Program mapping is attached to this Procedure revision."
+            )
         self.step_list.clear()
         for s in steps:
             item = QListWidgetItem(

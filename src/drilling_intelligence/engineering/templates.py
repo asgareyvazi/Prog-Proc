@@ -232,18 +232,93 @@ PROCEDURE_FAMILIES: dict[str, dict[str, Any]] = {
     },
 }
 
-#: Which procedure family a populated Program section maps to. Sections without a mapping
-#: produce explicit author-input tasks, never fabricated content.
+#: Every canonical section in the professional Program template has an explicit
+#: downstream disposition. A Procedure family is used only for operational subject matter;
+#: design-basis/document-control sections remain cited context and cost/schedule sections are
+#: deliberately not turned into operating instructions. This is a mapping contract, not a claim
+#: that the associated engineering method is qualified.
+PROGRAM_SECTION_PROCEDURE_DISPOSITION: dict[str, dict[str, str]] = {
+    "a_cover": {
+        "disposition": "SOURCE_REFERENCES",
+        "reason": "Document identity and revision context.",
+    },
+    "b_design_basis": {
+        "disposition": "SOURCE_REFERENCES",
+        "reason": "Controlled design-basis references inform review, not operating steps.",
+    },
+    "c_well_profile": {
+        "disposition": "SOURCE_REFERENCES",
+        "reason": "Well profile and prognosis remain design context until a controlled operational target is linked.",
+    },
+    "d_hole_casing": {
+        "disposition": "PROCEDURE_FAMILY",
+        "family": "casing_running",
+        "reason": "Casing-running workflow; design values must be explicitly linked.",
+    },
+    "e_mud": {
+        "disposition": "PROCEDURE_FAMILY",
+        "family": "mud_preparation_treatment",
+        "reason": "Mud preparation and treatment workflow; targets must be explicitly linked.",
+    },
+    "f_bit_bha": {
+        "disposition": "PROCEDURE_FAMILY",
+        "family": "bha_run_pull",
+        "reason": "BHA assembly/run/pull workflow; bit handling remains a separately authored procedure.",
+    },
+    "g_hydraulics": {
+        "disposition": "SOURCE_REFERENCES",
+        "reason": "Hydraulics content is retained as source context; no hydraulics calculation or operating envelope is currently generated.",
+    },
+    "h_survey": {
+        "disposition": "PROCEDURE_FAMILY",
+        "family": "survey_mwd",
+        "reason": "Survey acquisition and handover workflow; trajectory remains NOT_QUALIFIED for field design.",
+    },
+    "i_cementing": {
+        "disposition": "PROCEDURE_FAMILY",
+        "family": "cementing",
+        "reason": "Cementing execution workflow; no cement-volume design is inferred.",
+    },
+    "j_well_control": {
+        "disposition": "PROCEDURE_FAMILY",
+        "family": "well_control_response",
+        "reason": "Reference-only emergency workflow; no kill instructions are generated.",
+    },
+    "k_hse": {
+        "disposition": "SOURCE_REFERENCES",
+        "reason": "HSE controls and source references inform review; no risk score or barrier status is inferred.",
+    },
+    "l_risks": {
+        "disposition": "SOURCE_REFERENCES",
+        "reason": "Risk/contingency sources are cited; response actions require controlled source and human selection.",
+    },
+    "m_time_cost": {
+        "disposition": "NON_OPERATIONAL",
+        "reason": "Schedule and cost estimates are planning information, not procedure steps.",
+    },
+    "n_logistics": {
+        "disposition": "SOURCE_REFERENCES",
+        "reason": "Logistics and contingency references are preserved for human review; no response action is inferred.",
+    },
+    "o_ddr": {
+        "disposition": "SOURCE_REFERENCES",
+        "reason": "DDR reporting requirements are retained as source context, not converted into drilling instructions.",
+    },
+    "p_roles": {
+        "disposition": "SOURCE_REFERENCES",
+        "reason": "Role/communication content is retained; no step responsibility is assigned without explicit author input.",
+    },
+    "q_records": {
+        "disposition": "PROCEDURE_FAMILY",
+        "family": "completion_handover",
+        "reason": "Records, closeout, and handover workflow.",
+    },
+}
+
 PROGRAM_SECTION_TO_PROCEDURE_FAMILY: dict[str, str] = {
-    "a_cover": "completion_handover",
-    "d_hole_casing": "casing_running",
-    "e_mud": "mud_preparation_treatment",
-    "f_bit_bha": "bha_run_pull",
-    "h_survey": "survey_mwd",
-    "i_cementing": "cementing",
-    "j_well_control": "well_control_response",
-    "l_risks": "lost_circulation_response",
-    "q_records": "completion_handover",
+    key: item["family"]
+    for key, item in PROGRAM_SECTION_PROCEDURE_DISPOSITION.items()
+    if item["disposition"] == "PROCEDURE_FAMILY"
 }
 
 

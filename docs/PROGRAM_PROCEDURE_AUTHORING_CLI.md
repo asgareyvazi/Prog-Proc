@@ -1,6 +1,6 @@
-# Program and Procedure Authoring CLI (first headless slice)
+# Program and Procedure Authoring CLI (partial engineering authoring)
 
-> **Qualification notice (updated 2026-10-20, tip `eafe467b0b203e30230e80af75eb81cd3017d831`):** these headless commands are implemented and tested on branch `arena/5957b76d-prog-proc`; prior baseline `2dc7ddd` was exact-SHA CI-qualified (Linux `44279805151`, Windows `44279805136`, replay `44299260397`). They provide a structured authoring path, not a complete engineering-design suite. A write-capable Qt Program/Procedure Builder now exists as well (`ui/authoring_pages.py`, with full target editor, full step editor, and lifecycle buttons, covered by 5 offscreen UI tests); these CLI commands remain the headless path and must not be presented as Qt features. Examples below are synthetic syntax examples only; they are not drilling instructions or operational defaults.
+> **Qualification notice — verified CLI/UI baseline:** the authorized branch baseline is `5b7786e4b2f0626a80c8a43610cb0edc98852237`, with exact-SHA Linux run `46670557388` and Windows run `46670557042` successful. The CLI and write-capable Qt Program/Procedure Builders are user-facing, but they do not constitute a complete engineering-design suite. The source-mapping extension adds `procedures generate-from-program`; qualification must be established on the exact implementation SHA and cannot be inferred from the baseline runs. Local offscreen Qt tests skip when `libGL.so.1` is unavailable; a skip is not a pass. Examples below are syntax examples only, not drilling instructions or operational defaults.
 
 The current CLI persists `DRAFT` Programs, Program sections/targets, `DRAFT` Procedures and structured Procedure steps. Content files are strict UTF-8 JSON objects (maximum 1 MiB); duplicate keys, unknown keys and invalid root types are refused. Every edit requires the latest exact `updated_at` token from `show`. Use the latest token returned after each mutation. These are optimistic-concurrency guards, not multi-user authentication.
 
@@ -33,7 +33,7 @@ Use `programs update` or `procedures update` to change only descriptive top-leve
 {"name":"<source-named section>","planned_depth_md_value":null}
 ```
 
-For a target with a depth value, replace `null` with the explicit source-backed JSON number and add `"planned_depth_md_unit":"<explicit unit>"`. The command refuses a non-null value without its explicit unit.
+For a target with a depth value, replace `null` with the explicit source-backed JSON number and add `"planned_depth_md_unit":"<explicit unit>"`. The command refuses a non-null value without its explicit unit. To make a ProgramTarget available to generated procedure steps, set an explicit exact association, for example `"attributes":{"program_section_key":"e_mud"}`. A section ID in `attributes.program_section_id` is also accepted only when it belongs to this exact Program revision. No target is matched by label, sequence, or approximate name.
 
 ```sh
 drillintel programs section-add <PROGRAM_ID> --content section.json \
@@ -81,6 +81,27 @@ drillintel procedures steps-reorder <PROCEDURE_ID> --order step-order.json \
   --expected-updated-at <LATEST_UPDATED_AT> --workspace /path/to/workspace --json
 drillintel procedures validate <PROCEDURE_ID> --workspace /path/to/workspace --json
 ```
+
+### Generate a source-mapped Procedure draft from a Program revision
+
+The generator classifies each of the 17 canonical A–Q Program sections as an operational-family source, source-reference context, or non-operational planning content. Only explicit operational-family sections create steps. Each step has exact Program-section provenance and source text; target values are transferred only when an exact `attributes.program_section_key` or `program_section_id` association exists and only for fields supported by that family. The result is linked to the exact Program revision. Unassociated targets are reported, not guessed into a step.
+
+Generated instructions are never presented as completed operating instructions. Every generated family step contains tailored `AUTHOR INPUT REQUIRED` text plus required fields, reasons, expected input types and authority/source expectations; it remains `OWNER_DECISION_REQUIRED`, and validation blocks submission while those fields are unresolved. Generation does not calculate engineering parameters or approve a Procedure.
+
+```json
+{"title":"<draft title>","code":"<controlled identifier>","created_by":"<declared author attribution>"}
+```
+
+```sh
+drillintel procedures generate-from-program --program <EXACT_PROGRAM_REVISION_ID> \
+  --content generated-procedure.json \
+  --note "<reason for this exact-revision link>" \
+  --workspace /path/to/workspace --json
+drillintel procedures show <GENERATED_PROCEDURE_ID> --workspace /path/to/workspace --json
+drillintel procedures validate <GENERATED_PROCEDURE_ID> --workspace /path/to/workspace --json
+```
+
+The Procedure `show` payload exposes the persisted section disposition/source map, exact Program revision, step parameters, source references and `required_author_inputs` validation. The Qt Procedure Builder shows the section map and presents each prompt in the step editor. This is a draft-preparation aid, not a controlled procedure library or field-authorized instruction generator.
 
 The validation result is structural completeness only. It is not an engineering safety assessment, calculation, approval, or assurance claim.
 

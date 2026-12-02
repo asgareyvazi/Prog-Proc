@@ -276,6 +276,110 @@ def test_cli_can_author_program_and_procedure_drafts_and_reopen_them(
     assert approved_proc["actor_strings_are_authenticated"] is False
 
 
+def test_cli_generates_source_mapped_procedure_from_exact_program_revision(
+    workspace, tmp_path: Path
+) -> None:
+    with workspace.database.unit_of_work() as session:
+        well = WellRepository(session).create_well(name="CLI-GEN-1")
+    program = _call(
+        workspace,
+        "programs",
+        "create-from-template",
+        "--template",
+        "professional_drilling_program_17",
+        "--content",
+        _file(
+            tmp_path,
+            "generated-program.json",
+            {
+                "title": "Synthetic generated program",
+                "code": "GEN-DRP",
+                "author": "writer",
+                "well_id": well.id,
+            },
+        ),
+    )
+    shown = _call(workspace, "programs", "show", program["id"])
+    mud_section = next(row for row in shown["sections"] if row["key"] == "e_mud")
+    updated_section = _call(
+        workspace,
+        "programs",
+        "section-update",
+        program["id"],
+        mud_section["id"],
+        "--expected-updated-at",
+        program["updated_at"],
+        "--content",
+        _file(
+            tmp_path,
+            "generated-mud-section.json",
+            {
+                "content": "Synthetic mud target basis from source MUD-SRC-5.",
+                "source_reference": "MUD-SRC-5, table 2",
+                "completion_state": "SOURCE_PROVIDED",
+            },
+        ),
+    )
+    target = _call(
+        workspace,
+        "programs",
+        "target-add",
+        program["id"],
+        "--expected-updated-at",
+        updated_section["program_updated_at"],
+        "--content",
+        _file(
+            tmp_path,
+            "mapped-target.json",
+            {
+                "name": "Section E mud",
+                "planned_mud_weight_value": 11.8,
+                "planned_mud_weight_unit": "ppg",
+                "attributes": {"program_section_key": "e_mud"},
+                "provenance": [{"source_reference": "MUD-SRC-5, table 3"}],
+            },
+        ),
+    )
+    generated = _call(
+        workspace,
+        "procedures",
+        "generate-from-program",
+        "--program",
+        program["id"],
+        "--content",
+        _file(
+            tmp_path,
+            "generated-procedure.json",
+            {"title": "Synthetic mud procedure", "code": "GEN-PROC", "created_by": "writer"},
+        ),
+        "--note",
+        "Generated from the selected exact draft revision.",
+    )
+    assert generated["program_link"]["program_revision_id"] == program["id"]
+    assert generated["program_link"]["link_status"] == "LINKED"
+    mapping = next(
+        row for row in generated["provenance"] if row["event"] == "generated_from_program"
+    )["mapping"]
+    assert len(mapping) == 17
+    assert any(
+        row["section_key"] == "e_mud" and row["source_reference"] == "MUD-SRC-5, table 2"
+        for row in mapping
+    )
+    mud_steps = [row for row in generated["steps"] if "mud_preparation_treatment" in row["title"]]
+    assert mud_steps
+    for step in mud_steps:
+        assert step["instructions"].startswith("AUTHOR INPUT REQUIRED")
+        assert "PLACEHOLDER" not in step["instructions"]
+        target_value = next(
+            p for p in step["parameters"] if p["name"] == "planned_mud_weight_value"
+        )
+        assert target_value["value"] == 11.8
+        assert target_value["unit"] == "ppg"
+        assert target_value["provenance"][0]["program_target_id"] == target["id"]
+    assert generated["structural_validation"]["ready_for_review"] is False
+    assert generated["structural_validation"]["required_author_inputs"]
+
+
 def test_authoring_json_rejects_duplicate_keys_unknown_fields_and_oversize(tmp_path: Path) -> None:
     duplicate = tmp_path / "duplicate.json"
     duplicate.write_text('{"title":"one","title":"two"}', encoding="utf-8")

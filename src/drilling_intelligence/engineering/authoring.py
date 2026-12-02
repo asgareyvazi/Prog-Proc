@@ -20,6 +20,82 @@ from ..database.audit import AuditLog
 from ..database.models import ProcedureStep, ProgramSection, ProgramTarget
 from .repository import EngineeringRepository
 
+_TARGET_PARAMETER_FIELDS_BY_FAMILY: dict[str, tuple[tuple[str, str], ...]] = {
+    "casing_running": (
+        ("hole_size_in", "in"),
+        ("casing_program", "as entered"),
+        ("formation_top", "as entered"),
+        ("planned_depth_md_value", "planned_depth_md_unit"),
+    ),
+    "mud_preparation_treatment": (
+        ("planned_mud_weight_value", "planned_mud_weight_unit"),
+        ("planned_depth_md_value", "planned_depth_md_unit"),
+    ),
+    "survey_mwd": (("planned_depth_md_value", "planned_depth_md_unit"),),
+    "cementing": (
+        ("hole_size_in", "in"),
+        ("casing_program", "as entered"),
+        ("planned_depth_md_value", "planned_depth_md_unit"),
+    ),
+}
+
+
+def _target_source_reference(target: ProgramTarget) -> str | None:
+    for entry in target.provenance or []:
+        if isinstance(entry, dict) and entry.get("source_reference"):
+            return str(entry["source_reference"])
+    return None
+
+
+def _target_section_association(
+    target: ProgramTarget, sections: list[ProgramSection]
+) -> tuple[ProgramSection | None, str]:
+    """Resolve only a valid, exact target association against this Program revision."""
+    attributes = target.attributes if isinstance(target.attributes, dict) else {}
+    section_id = attributes.get("program_section_id")
+    section_key = attributes.get("program_section_key")
+    if section_id is None and section_key is None:
+        return (
+            None,
+            "No exact attributes.program_section_id or attributes.program_section_key association.",
+        )
+    by_id = next((row for row in sections if row.id == section_id), None) if section_id else None
+    if section_id is not None and by_id is None:
+        return (
+            None,
+            "program_section_id does not identify a section in this exact Program revision.",
+        )
+    by_key = None
+    if section_key is not None:
+        matches = [row for row in sections if row.section_key == section_key]
+        if len(matches) != 1:
+            return (
+                None,
+                "program_section_key does not identify exactly one section in this exact Program revision.",
+            )
+        by_key = matches[0]
+    if by_id is not None and by_key is not None and by_id.id != by_key.id:
+        return None, "program_section_id and program_section_key identify different sections."
+    return by_id or by_key, ""
+
+
+def _procedure_target_values(target: ProgramTarget, family_key: str) -> list[tuple[str, Any, str]]:
+    """Expose only explicit target fields understood by this procedure family.
+
+    A Program target is associated to a section only through the exact ID/key metadata checked
+    by the caller; this helper does not infer a match from labels or sequence numbers.
+    """
+    values: list[tuple[str, Any, str]] = []
+    for field, unit_spec in _TARGET_PARAMETER_FIELDS_BY_FAMILY.get(family_key, ()):
+        value = getattr(target, field, None)
+        if value is None or value == "":
+            continue
+        unit = getattr(target, unit_spec, None) if unit_spec.endswith("_unit") else unit_spec
+        if not unit:
+            continue
+        values.append((field, value, str(unit)))
+    return values
+
 
 class EngineeringAuthoringService:
     """Single domain service for source-entered Program and Procedure drafts."""
@@ -210,6 +286,40 @@ class EngineeringAuthoringService:
         self.session.flush()
         return section
 
+    def _validate_target_section_attributes(
+        self, program_id: str, attributes: dict[str, Any]
+    ) -> None:
+        """Require an unambiguous explicit section association within one Program revision."""
+        section_id = attributes.get("program_section_id")
+        section_key = attributes.get("program_section_key")
+        if section_id is None and section_key is None:
+            return
+        sections = self.repository.list_program_sections(program_id)
+        by_id = None
+        if section_id is not None:
+            if not isinstance(section_id, str) or not section_id.strip():
+                raise ValidationError("attributes.program_section_id must be non-empty text")
+            by_id = next((row for row in sections if row.id == section_id), None)
+            if by_id is None:
+                raise ValidationError(
+                    "attributes.program_section_id must reference a section in this exact Program revision"
+                )
+        by_key = None
+        if section_key is not None:
+            if not isinstance(section_key, str) or not section_key.strip():
+                raise ValidationError("attributes.program_section_key must be non-empty text")
+            matches = [row for row in sections if row.section_key == section_key]
+            if len(matches) != 1:
+                raise ValidationError(
+                    "attributes.program_section_key must identify exactly one section in this exact Program revision",
+                    matching_sections=len(matches),
+                )
+            by_key = matches[0]
+        if by_id is not None and by_key is not None and by_id.id != by_key.id:
+            raise ValidationError(
+                "attributes.program_section_id and program_section_key identify different Program sections"
+            )
+
     def add_program_target(
         self, program_id: str, *, expected_updated_at: str, **fields: Any
     ) -> Any:
@@ -239,8 +349,11 @@ class EngineeringAuthoringService:
                 or any(not isinstance(item, dict) for item in fields[collection])
             ):
                 raise ValidationError(f"Program target {collection} must be an array of objects")
-        if "attributes" in fields and not isinstance(fields["attributes"], dict):
-            raise ValidationError("Program target attributes must be a JSON object")
+        if "attributes" in fields:
+            attributes = fields["attributes"]
+            if not isinstance(attributes, dict):
+                raise ValidationError("Program target attributes must be a JSON object")
+            self._validate_target_section_attributes(program.id, attributes)
         for value_key, unit_key in (
             ("planned_depth_md_value", "planned_depth_md_unit"),
             ("planned_mud_weight_value", "planned_mud_weight_unit"),
@@ -300,6 +413,7 @@ class EngineeringAuthoringService:
             "planned_cost_value",
             "planned_cost_unit",
             "provenance",
+            "attributes",
         }
         unknown = sorted(set(changes) - allowed)
         if unknown:
@@ -311,6 +425,11 @@ class EngineeringAuthoringService:
             or any(not isinstance(item, dict) for item in changes["provenance"])
         ):
             raise ValidationError("Program target provenance must be an array of objects")
+        if "attributes" in changes:
+            attributes = changes["attributes"]
+            if not isinstance(attributes, dict):
+                raise ValidationError("Program target attributes must be a JSON object")
+            self._validate_target_section_attributes(program.id, attributes)
         self._require_text_fields(
             changes,
             set(),
@@ -679,8 +798,37 @@ class EngineeringAuthoringService:
                 )
                 if not str(value or "").strip()
             ]
+            if (
+                str(step.instructions or "").startswith("AUTHOR INPUT REQUIRED")
+                and "instructions" not in gaps
+            ):
+                gaps.append("instructions")
+            if step.completion_state in {
+                "MISSING",
+                "EXTRACTED_UNVERIFIED",
+                "OWNER_DECISION_REQUIRED",
+            }:
+                gaps.append("completion_state")
+            required_inputs = []
+            for parameter in step.parameters or []:
+                if not isinstance(parameter, dict) or not str(parameter.get("name", "")).startswith(
+                    "author_input_required:"
+                ):
+                    continue
+                requirement = parameter.get("value")
+                if not isinstance(requirement, dict):
+                    continue
+                field = str(requirement.get("field", ""))
+                if field in gaps:
+                    required_inputs.append(requirement)
             if gaps:
-                incomplete_steps.append({"sequence": step.sequence, "missing": gaps})
+                incomplete_steps.append(
+                    {
+                        "sequence": step.sequence,
+                        "missing": sorted(set(gaps)),
+                        "author_inputs_required": required_inputs,
+                    }
+                )
         return {
             "record_type": "procedure",
             "record_id": procedure.id,
@@ -688,6 +836,11 @@ class EngineeringAuthoringService:
             "status": str(procedure.status),
             "missing": missing,
             "incomplete_steps": incomplete_steps,
+            "required_author_inputs": [
+                {"sequence": item["sequence"], **requirement}
+                for item in incomplete_steps
+                for requirement in item["author_inputs_required"]
+            ],
             "ready_for_review": not missing and not incomplete_steps,
             "engineering_adequacy_assessed": False,
             "approval_is_not_implied": True,
@@ -927,17 +1080,18 @@ class EngineeringAuthoringService:
         created_by: str,
         note: str = "",
     ) -> Any:
-        """Create a DRAFT Procedure whose step skeleton mirrors one exact Program revision.
+        """Create an actionable, explicitly incomplete Procedure draft from one Program revision.
 
-        Structure only: one step per Program section, titled from the section, with EMPTY
-        instructions and completion_state=OWNER_DECISION_REQUIRED. No engineering content
-        is copied from the Program. The new Procedure is linked to that exact Program
-        revision (link status LINKED); it never relinks automatically later.
+        Only canonical sections classified as operational generate procedure-family steps.
+        Every generated step carries the exact Program-section content, optional explicitly
+        associated target values, source IDs, and field-specific author-input requirements.
+        Non-operational and source-context sections remain visible in a complete mapping on the
+        Procedure revision; they are not turned into fictitious instructions. No step is approved
+        or technically completed by generation.
         """
         from .templates import (
             PROCEDURE_FAMILIES,
-            PROGRAM_SECTION_TO_PROCEDURE_FAMILY,
-            STEP_PLACEHOLDER,
+            PROGRAM_SECTION_PROCEDURE_DISPOSITION,
         )
 
         if not str(title or "").strip():
@@ -946,85 +1100,202 @@ class EngineeringAuthoringService:
             raise ValidationError("generate-from-program requires a declared actor attribution")
         program = self.repository.get_program(program_id)
         sections = self.repository.list_program_sections(program_id)
+        targets = self.repository.list_targets(program_id)
         well_id = program.well_id or None
+        mapping: list[dict[str, Any]] = []
+        family_sections: list[tuple[Any, str, dict[str, Any], list[Any]]] = []
+        section_targets_by_id: dict[str, list[Any]] = {section.id: [] for section in sections}
+        unmapped_targets: list[dict[str, Any]] = []
+        for target in targets:
+            associated_section, association_issue = _target_section_association(target, sections)
+            if associated_section is None:
+                unmapped_targets.append(
+                    {
+                        "program_target_id": target.id,
+                        "name": target.name,
+                        "reason": association_issue,
+                    }
+                )
+            else:
+                section_targets_by_id[associated_section.id].append(target)
+        for section in sections:
+            disposition = PROGRAM_SECTION_PROCEDURE_DISPOSITION.get(section.section_key)
+            if disposition is None:
+                disposition = {
+                    "disposition": "AUTHOR_INPUT_REQUIRED",
+                    "reason": "Custom section has no canonical downstream mapping; author must classify it.",
+                }
+            section_targets = section_targets_by_id[section.id]
+            family_key = disposition.get("family")
+            entry = {
+                "program_section_id": section.id,
+                "sequence": section.sequence,
+                "section_key": section.section_key,
+                "title": section.title,
+                "disposition": disposition["disposition"],
+                "reason": disposition["reason"],
+                "completion_state": section.completion_state,
+                "source_reference": section.source_reference,
+                "content": section.content,
+                "origin": section.origin,
+                "provenance": section.provenance or [],
+                "procedure_family": family_key,
+                "procedure_family_version": (
+                    PROCEDURE_FAMILIES[family_key]["version"]
+                    if family_key in PROCEDURE_FAMILIES
+                    else None
+                ),
+                "explicitly_associated_target_ids": [target.id for target in section_targets],
+            }
+            mapping.append(entry)
+            if family_key in PROCEDURE_FAMILIES:
+                family_sections.append((section, family_key, disposition, section_targets))
+
         procedure = self.repository.create_procedure(
             title=title.strip(),
             code=str(code or ""),
             created_by=created_by.strip(),
-            origin="DERIVED",  # generated/linked by the platform from another record
+            origin="DERIVED",
             well_id=well_id,
             provenance=[
                 {
                     "event": "generated_from_program",
+                    "mapping_version": 1,
                     "program_revision_id": program.id,
                     "program_code": program.code,
                     "program_revision": program.revision,
-                    "kind": "structure_only",
+                    "mapping": mapping,
+                    "unmapped_program_targets": unmapped_targets,
+                    "qualification": "DRAFT_ONLY_ENGINEERING_ADEQUACY_NOT_ASSESSED",
                 }
             ],
         )
         token = self._token(procedure)
         sequence = 0
-        missing_items: list[str] = []
-        for section in sections:
-            family_key = PROGRAM_SECTION_TO_PROCEDURE_FAMILY.get(str(section.section_key or ""))
-            if family_key is not None and family_key in PROCEDURE_FAMILIES:
-                family = PROCEDURE_FAMILIES[family_key]
-                for step_spec in family["steps"]:
-                    sequence += 1
-                    self.add_procedure_step(
-                        procedure.id,
-                        expected_updated_at=token,
-                        sequence=sequence,
-                        title=f"[{family_key} v{family['version']}] {step_spec['title']}",
-                        instructions=STEP_PLACEHOLDER,
-                        hold_point=bool(step_spec.get("hold_point", False)),
-                        completion_state="OWNER_DECISION_REQUIRED",
-                        provenance=[
+        for section, family_key, _disposition, section_targets in family_sections:
+            family = PROCEDURE_FAMILIES[family_key]
+            family_parameters = (
+                [
+                    {
+                        "name": "program_section_context",
+                        "value": section.content,
+                        "unit": "source text",
+                        "source_reference": section.source_reference,
+                        "provenance": [
                             {
-                                "event": "generated_from_program_section",
+                                "program_revision_id": program.id,
+                                "program_section_id": section.id,
+                                "completion_state": section.completion_state,
+                                "origin": section.origin,
+                                "section_provenance": section.provenance or [],
+                            }
+                        ],
+                    }
+                ]
+                if section.content.strip()
+                else []
+            )
+            for target in section_targets:
+                for field, value, unit in _procedure_target_values(target, family_key):
+                    family_parameters.append(
+                        {
+                            "name": field,
+                            "value": value,
+                            "unit": unit,
+                            "source_reference": _target_source_reference(target),
+                            "provenance": [
+                                {
+                                    "program_revision_id": program.id,
+                                    "program_target_id": target.id,
+                                    "target_name": target.name,
+                                    "target_attributes": target.attributes or {},
+                                    "target_provenance": target.provenance or [],
+                                }
+                            ],
+                        }
+                    )
+            for step_spec in family["steps"]:
+                sequence += 1
+                step_title = f"[{family_key} v{family['version']}] {step_spec['title']}"
+                missing_fields = [
+                    {
+                        "field": "instructions",
+                        "why": "A controlled, step-specific instruction is not present in the linked Program section.",
+                        "expected_input": "approved instruction text",
+                        "authority": "controlled procedure/reference and human technical review",
+                    },
+                    {
+                        "field": "responsible_role",
+                        "why": "The Program does not explicitly assign the responsible role for this step.",
+                        "expected_input": "role name or role-matrix reference",
+                        "authority": "operator-approved roles and responsibilities",
+                    },
+                    {
+                        "field": "acceptance_criteria",
+                        "why": "No verified acceptance limit or evidence criterion is inferred by the generator.",
+                        "expected_input": "criterion text with units where applicable",
+                        "authority": "controlled engineering basis and human technical review",
+                    },
+                    {
+                        "field": "completion_state",
+                        "why": "Generated content remains OWNER_DECISION_REQUIRED until the author supplies and verifies the required content.",
+                        "expected_input": "SOURCE_PROVIDED after source-backed author completion",
+                        "authority": "author declaration followed by the normal separate review workflow",
+                    },
+                ]
+                required_parameters = [
+                    {
+                        "name": f"author_input_required:{item['field']}",
+                        "value": item,
+                        "unit": "text",
+                        "source_reference": section.source_reference,
+                        "provenance": [
+                            {
                                 "program_revision_id": program.id,
                                 "program_section_id": section.id,
                                 "procedure_family": family_key,
                                 "procedure_family_version": family["version"],
-                                "kind": "structure_only",
                             }
                         ],
-                    )
-                    token = self._token(procedure)
-            else:
-                # No controlled family maps to this section: create an explicit
-                # author-input task naming the missing information. Never fabricate.
-                sequence += 1
-                missing_items.append(f"section {section.sequence} ({section.title})")
+                    }
+                    for item in missing_fields
+                ]
                 self.add_procedure_step(
                     procedure.id,
                     expected_updated_at=token,
                     sequence=sequence,
-                    title=(
-                        f"AUTHOR INPUT REQUIRED - Program section {section.sequence} "
-                        f"({section.title}): no controlled procedure family mapped"
+                    title=step_title,
+                    instructions=(
+                        f"AUTHOR INPUT REQUIRED for {step_title}: provide a controlled, "
+                        "step-specific instruction. This draft does not contain an approved "
+                        "operating instruction."
                     ),
-                    instructions=STEP_PLACEHOLDER,
+                    parameters=[*family_parameters, *required_parameters],
+                    hold_point=bool(step_spec.get("hold_point", False)),
                     completion_state="OWNER_DECISION_REQUIRED",
+                    source_reference=section.source_reference,
                     provenance=[
                         {
-                            "event": "generated_missing_input_task",
+                            "event": "generated_from_program_section",
+                            "mapping_version": 1,
                             "program_revision_id": program.id,
                             "program_section_id": section.id,
-                            "missing": f"controlled procedure family for section {section.sequence}",
-                            "kind": "structure_only",
+                            "program_section_key": section.section_key,
+                            "program_section_state": section.completion_state,
+                            "procedure_family": family_key,
+                            "procedure_family_version": family["version"],
+                            "target_ids": [target.id for target in section_targets],
+                            "kind": "source_context_plus_required_author_inputs",
                         }
                     ],
                 )
                 token = self._token(procedure)
-        # missing items are recorded per-step in provenance; nothing is fabricated.
         linked = self.link_procedure_to_program(
             procedure.id,
             program.id,
             expected_updated_at=token,
             by=created_by,
-            note=note or "generated from this exact Program revision",
+            note=note or "generated from this exact Program revision; source mapping retained",
         )
         return linked
 

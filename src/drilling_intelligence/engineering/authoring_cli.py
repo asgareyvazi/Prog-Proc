@@ -115,6 +115,7 @@ def _program_payload(row: Any, sections: list[Any], targets: list[Any]) -> dict[
                         "planned_cost_unit",
                     )
                 },
+                "attributes": t.attributes or {},
                 "provenance": t.provenance or [],
             }
             for t in targets
@@ -144,6 +145,7 @@ def _procedure_payload(row: Any, steps: list[Any]) -> dict[str, Any]:
         "source_reference": row.source_reference,
         "effective_from": row.effective_from,
         "status_note": row.status_note,
+        "provenance": row.provenance or [],
         "created_at": row.created_at,
         "updated_at": row.updated_at,
         "program_revision_id": row.program_revision_id,
@@ -342,6 +344,15 @@ def _add_authoring_group(sub: Any, common: list[Any], kind: str, handler: Any) -
         reorder.set_defaults(handler=handler)
     else:
         singular = "procedure"
+        generate = actions.add_parser(
+            "generate-from-program",
+            help="create a source-mapped DRAFT from one exact Program revision",
+            parents=[common],
+        )
+        generate.add_argument("--program", dest="program_id", required=True)
+        generate.add_argument("--content", required=True, help="title/code/created_by JSON object")
+        generate.add_argument("--note", default="", help="reasoned exact-revision link note")
+        generate.set_defaults(handler=handler)
         link = actions.add_parser(
             "link-program",
             help="link this DRAFT to one exact Program revision (never inferred)",
@@ -503,6 +514,37 @@ def command_program_procedure(args: Any) -> int:
                 "actor_strings_are_authenticated": False,
             }
             lines = [f"Created {kind} DRAFT rev {record.revision}: {record.id}"]
+        elif action == "generate-from-program":
+            if kind != "procedure":
+                raise ValidationError("generate-from-program is available under procedures only")
+            _reject_unknown(content, {"title", "code", "created_by"}, label="generated Procedure")
+            if not isinstance(content.get("title"), str) or not content["title"].strip():
+                raise ValidationError("generate-from-program requires a non-empty title")
+            if not isinstance(content.get("created_by"), str) or not content["created_by"].strip():
+                raise ValidationError("generate-from-program requires created_by attribution")
+            if (
+                "code" in content
+                and content["code"] is not None
+                and not isinstance(content["code"], str)
+            ):
+                raise ValidationError("generated Procedure code must be a string or null")
+            record = service.generate_procedure_from_program(
+                args.program_id,
+                title=content["title"],
+                code=content.get("code") or "",
+                created_by=content["created_by"],
+                note=args.note,
+            )
+            payload = _procedure_payload(record, repo.list_procedure_steps(record.id))
+            payload["program_link"] = service.procedure_program_link(record.id)
+            payload["structural_validation"] = service.validate_procedure(record.id)
+            payload["actor_strings_are_authenticated"] = False
+            lines = [
+                f"Generated Procedure DRAFT rev {record.revision}: {record.id}",
+                f"Exact Program revision: {record.program_revision_id}",
+                "Source context is retained; generated steps contain AUTHOR INPUT REQUIRED prompts.",
+                "Engineering adequacy and operating safety are not assessed.",
+            ]
         elif action == "list":
             well_id = cli._resolve_well_id(workspace, args.well) if args.well else ""
             if kind == "program":
@@ -617,6 +659,7 @@ def command_program_procedure(args: Any) -> int:
                 "planned_npt_hours",
                 "planned_cost_value",
                 "planned_cost_unit",
+                "attributes",
             }
             _reject_unknown(content, allowed, label="Program target")
             row = service.update_program_target(

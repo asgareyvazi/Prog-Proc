@@ -1,92 +1,238 @@
-"""Phase 3 gates: generate-from-Program maps sections to controlled procedure families.
-
-The generator must produce meaningful structured steps from mapped sections, explicit
-author-input tasks for unmapped sections, keep the exact-revision link, and never
-fabricate instruction text or parameters.
-"""
+"""Program-to-Procedure mapping must preserve source and fail closed on missing inputs."""
 
 from __future__ import annotations
+
+import pytest
 
 from drilling_intelligence.engineering.authoring import EngineeringAuthoringService
 from drilling_intelligence.engineering.templates import (
     PROCEDURE_FAMILIES,
+    PROGRAM_SECTION_PROCEDURE_DISPOSITION,
     PROGRAM_SECTION_TO_PROCEDURE_FAMILY,
+    PROGRAM_TEMPLATES,
     create_from_template,
 )
 from drilling_intelligence.wells.repository import WellRepository
 
+_ALLOWED_DISPOSITIONS = {"PROCEDURE_FAMILY", "SOURCE_REFERENCES", "NON_OPERATIONAL"}
 
-def _make_program(svc, well_id):
+
+def _make_program(service, well_id):
     return create_from_template(
-        svc,
+        service,
         "program",
         "professional_drilling_program_17",
         content={"title": "P", "code": "P-1", "author": "a", "well_id": well_id},
     )
 
 
-def test_generator_uses_controlled_families_for_mapped_sections(workspace) -> None:
+def _generated(service, program):
+    return service.generate_procedure_from_program(
+        program.id, title="Procedure", code="PR-1", created_by="a"
+    )
+
+
+def test_every_canonical_program_section_has_an_explicit_disposition() -> None:
+    template_keys = {
+        key for key, _title in PROGRAM_TEMPLATES["professional_drilling_program_17"]["sections"]
+    }
+    assert set(PROGRAM_SECTION_PROCEDURE_DISPOSITION) == template_keys
+    assert set(PROGRAM_SECTION_TO_PROCEDURE_FAMILY) == {
+        key
+        for key, item in PROGRAM_SECTION_PROCEDURE_DISPOSITION.items()
+        if item["disposition"] == "PROCEDURE_FAMILY"
+    }
+    assert all(
+        item["disposition"] in _ALLOWED_DISPOSITIONS
+        for item in PROGRAM_SECTION_PROCEDURE_DISPOSITION.values()
+    )
+    assert all(
+        item.get("family") in PROCEDURE_FAMILIES
+        for item in PROGRAM_SECTION_PROCEDURE_DISPOSITION.values()
+        if item["disposition"] == "PROCEDURE_FAMILY"
+    )
+
+
+def test_generation_retains_all_section_mapping_and_only_makes_operational_steps(workspace) -> None:
     with workspace.database.unit_of_work() as session:
         well = WellRepository(session).create_well(name="GEN-1")
-        wid = well.id
-        svc = EngineeringAuthoringService(session)
-        prog = _make_program(svc, wid)
-        proc = svc.generate_procedure_from_program(
-            prog.id, title="Proc", code="PR-1", created_by="a"
+        service = EngineeringAuthoringService(session)
+        program = _make_program(service, well.id)
+        procedure = _generated(service, program)
+        steps = service.repository.list_procedure_steps(procedure.id)
+
+        generated = next(
+            item for item in procedure.provenance if item.get("event") == "generated_from_program"
         )
-        steps = svc.repository.list_procedure_steps(proc.id)
-        titles = [s.title for s in steps]
-        # mapped sections produce family steps with family identity in the title
-        assert any("casing_running" in t for t in titles)
-        assert any("well_control_response" in t for t in titles)
-        assert any("survey_mwd" in t for t in titles)
-        # every family step carries provenance to the exact program section + family version
-        for s in steps:
-            if "AUTHOR INPUT REQUIRED" not in s.title:
-                prov = s.provenance[-1]
-                assert prov["program_revision_id"] == prog.id
-                assert prov["procedure_family"] in PROCEDURE_FAMILIES
-                assert (
-                    prov["procedure_family_version"]
-                    == PROCEDURE_FAMILIES[prov["procedure_family"]]["version"]
-                )
+        mappings = generated["mapping"]
+        assert len(mappings) == 17
+        assert {item["section_key"] for item in mappings} == set(
+            PROGRAM_SECTION_PROCEDURE_DISPOSITION
+        )
+        assert all(item["disposition"] in _ALLOWED_DISPOSITIONS for item in mappings)
+        assert all("program_section_id" in item and "reason" in item for item in mappings)
+
+        assert any("casing_running" in step.title for step in steps)
+        assert any("well_control_response" in step.title for step in steps)
+        assert any("survey_mwd" in step.title for step in steps)
+        assert all(step.completion_state == "OWNER_DECISION_REQUIRED" for step in steps)
+        assert all(step.instructions.startswith("AUTHOR INPUT REQUIRED") for step in steps)
+        assert all("PLACEHOLDER" not in step.instructions for step in steps)
+        for step in steps:
+            source = step.provenance[-1]
+            assert source["program_revision_id"] == program.id
+            assert source["procedure_family"] in PROCEDURE_FAMILIES
+            assert (
+                source["procedure_family_version"]
+                == PROCEDURE_FAMILIES[source["procedure_family"]]["version"]
+            )
+
+        # Non-operational and source-reference sections are mapped, not turned into generic steps.
+        assert not any("time_cost" in step.title for step in steps)
+        assert service.procedure_program_link(procedure.id)["program_revision_id"] == program.id
 
 
-def test_unmapped_sections_become_explicit_missing_input_tasks(workspace) -> None:
+def test_exactly_associated_program_values_are_carried_with_units_and_provenance(workspace) -> None:
     with workspace.database.unit_of_work() as session:
         well = WellRepository(session).create_well(name="GEN-2")
-        svc = EngineeringAuthoringService(session)
-        prog = _make_program(svc, well.id)
-        proc = svc.generate_procedure_from_program(
-            prog.id, title="Proc", code="PR-2", created_by="a"
+        service = EngineeringAuthoringService(session)
+        program = _make_program(service, well.id)
+        sections = service.repository.list_program_sections(program.id)
+        mud_section = next(section for section in sections if section.section_key == "e_mud")
+        token = service._token(program)
+        service.update_program_section(
+            program.id,
+            mud_section.id,
+            expected_updated_at=token,
+            changes={
+                "content": "Synthetic planned mud density basis: source document DR-17.",
+                "source_reference": "DR-17, section 4.2",
+                "completion_state": "SOURCE_PROVIDED",
+            },
         )
-        steps = svc.repository.list_procedure_steps(proc.id)
-        tasks = [s for s in steps if "AUTHOR INPUT REQUIRED" in s.title]
-        # 17 sections, 9 mapped -> 8 explicit missing-input tasks
-        assert len(tasks) == 17 - len(PROGRAM_SECTION_TO_PROCEDURE_FAMILY)
-        for t in tasks:
-            assert t.provenance[-1]["event"] == "generated_missing_input_task"
-            assert "missing" in t.provenance[-1]
+        program = service.repository.get_program(program.id)
+        service.add_program_target(
+            program.id,
+            expected_updated_at=service._token(program),
+            name="Mud plan target",
+            planned_mud_weight_value=12.4,
+            planned_mud_weight_unit="ppg",
+            attributes={"program_section_key": "e_mud"},
+            provenance=[{"source_reference": "DR-17, table 4"}],
+        )
+        procedure = _generated(service, program)
+        steps = [
+            step
+            for step in service.repository.list_procedure_steps(procedure.id)
+            if "mud_preparation_treatment" in step.title
+        ]
+        assert steps
+        for step in steps:
+            params = step.parameters
+            section_context = next(p for p in params if p["name"] == "program_section_context")
+            assert (
+                section_context["value"]
+                == "Synthetic planned mud density basis: source document DR-17."
+            )
+            assert section_context["source_reference"] == "DR-17, section 4.2"
+            target = next(p for p in params if p["name"] == "planned_mud_weight_value")
+            assert target["value"] == 12.4
+            assert target["unit"] == "ppg"
+            assert target["provenance"][0]["program_target_id"]
+            assert any(
+                p["name"] == "author_input_required:instructions"
+                and p["value"]["expected_input"] == "approved instruction text"
+                for p in params
+            )
+            assert any(p["name"] == "author_input_required:completion_state" for p in params)
+        validation = service.validate_procedure(procedure.id)
+        assert validation["ready_for_review"] is False
+        assert any(
+            item["field"] == "completion_state" for item in validation["required_author_inputs"]
+        )
 
 
-def test_generator_never_fabricates_content_and_blocks_readiness(workspace) -> None:
+def test_target_section_association_must_be_exact_and_unambiguous(workspace) -> None:
+    from drilling_intelligence.core.errors import ValidationError
+
+    with workspace.database.unit_of_work() as session:
+        well = WellRepository(session).create_well(name="GEN-4")
+        service = EngineeringAuthoringService(session)
+        program = _make_program(service, well.id)
+        with pytest.raises(ValidationError, match="identify exactly one"):
+            service.add_program_target(
+                program.id,
+                expected_updated_at=service._token(program),
+                name="Bad mapping",
+                attributes={"program_section_key": "not_a_program_section"},
+            )
+        mud = next(
+            section
+            for section in service.repository.list_program_sections(program.id)
+            if section.section_key == "e_mud"
+        )
+        with pytest.raises(ValidationError, match="different Program sections"):
+            service.add_program_target(
+                program.id,
+                expected_updated_at=service._token(program),
+                name="Conflicting mapping",
+                attributes={
+                    "program_section_id": mud.id,
+                    "program_section_key": "d_hole_casing",
+                },
+            )
+        target = service.add_program_target(
+            program.id,
+            expected_updated_at=service._token(program),
+            name="Legacy conflicting mapping",
+            planned_mud_weight_value=12.0,
+            planned_mud_weight_unit="ppg",
+            attributes={"program_section_id": mud.id},
+        )
+        target.attributes = {
+            "program_section_id": mud.id,
+            "program_section_key": "d_hole_casing",
+        }
+        procedure = _generated(service, program)
+        generated = next(
+            item for item in procedure.provenance if item.get("event") == "generated_from_program"
+        )
+        assert any(
+            item["program_target_id"] == target.id
+            and "identify different sections" in item["reason"]
+            for item in generated["unmapped_program_targets"]
+        )
+        assert all(
+            target.id not in item["explicitly_associated_target_ids"]
+            for item in generated["mapping"]
+        )
+
+
+def test_target_values_are_not_guessed_into_a_procedure(workspace) -> None:
     with workspace.database.unit_of_work() as session:
         well = WellRepository(session).create_well(name="GEN-3")
-        svc = EngineeringAuthoringService(session)
-        prog = _make_program(svc, well.id)
-        proc = svc.generate_procedure_from_program(
-            prog.id, title="Proc", code="PR-3", created_by="a"
+        service = EngineeringAuthoringService(session)
+        program = _make_program(service, well.id)
+        service.add_program_target(
+            program.id,
+            expected_updated_at=service._token(program),
+            name="Unassociated target",
+            planned_depth_md_value=2400,
+            planned_depth_md_unit="m",
         )
-        steps = svc.repository.list_procedure_steps(proc.id)
-        # no invented instructions or parameters: every step keeps the placeholder and
-        # has an empty parameter list
-        assert all(s.instructions.startswith("PLACEHOLDER") for s in steps)
-        assert all(not s.parameters for s in steps)
-        # exact-revision link, never auto-relinked
-        link = svc.procedure_program_link(proc.id)
-        assert link["link_status"] == "LINKED"
-        assert link["program_revision_id"] == prog.id
-        # approval is blocked while required technical information is missing
-        validation = svc.validate_procedure(proc.id)
-        assert validation["ready_for_review"] is False
-        assert validation["incomplete_steps"]
+        program = service.repository.get_program(program.id)
+        procedure = _generated(service, program)
+        generated = next(
+            item for item in procedure.provenance if item.get("event") == "generated_from_program"
+        )
+        assert generated["unmapped_program_targets"][0]["reason"].startswith(
+            "No exact attributes.program_section_id"
+        )
+        steps = service.repository.list_procedure_steps(procedure.id)
+        assert all(
+            not any(
+                parameter.get("name") == "planned_depth_md_value"
+                for parameter in step.parameters or []
+            )
+            for step in steps
+        )

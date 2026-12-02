@@ -83,6 +83,7 @@ def test_program_builder_creates_edits_and_persists_a_real_program(qt_app, works
         page.target_cost_value_input.setText("98000")
         page.target_cost_unit_input.setText("EUR")
         page.target_source_input.setText("FIXTURE-SRC-UI")
+        page.target_section_key_input.setText("b_design_basis")
         page.target_save_button.click()
         assert "Target saved" in page.status_label.text()
         page.validate_button.click()
@@ -113,6 +114,7 @@ def test_program_builder_creates_edits_and_persists_a_real_program(qt_app, works
             assert t.planned_npt_hours == 4.0
             assert t.planned_cost_value == 98000.0
             assert t.planned_cost_unit == "EUR"
+            assert t.attributes == {"program_section_key": "b_design_basis"}
             assert t.provenance == [{"source_reference": "FIXTURE-SRC-UI"}]
     finally:
         window.close()
@@ -998,6 +1000,59 @@ def test_procedure_source_extraction_ui_end_to_end(qt_app, workspace, tmp_path) 
         page.item_list.setCurrentRow(0)
         assert "BLOCKED" in page.source_view.toPlainText()
         assert "no longer match" in page.source_view.toPlainText()
+    finally:
+        window.close()
+
+
+def test_procedure_builder_generates_and_displays_exact_program_source_map(
+    qt_app, workspace
+) -> None:
+    """Generated UI drafts expose all 17 section dispositions and explicit author inputs."""
+    from drilling_intelligence.engineering.authoring import EngineeringAuthoringService
+    from drilling_intelligence.engineering.repository import EngineeringRepository
+    from drilling_intelligence.engineering.templates import create_from_template
+    from drilling_intelligence.ui.controller import ReviewController
+    from drilling_intelligence.wells.repository import WellRepository
+
+    with workspace.database.unit_of_work() as session:
+        well = WellRepository(session).create_well(name="UI-GEN-1")
+        service = EngineeringAuthoringService(session)
+        program = create_from_template(
+            service,
+            "program",
+            "professional_drilling_program_17",
+            content={
+                "title": "Synthetic UI Program",
+                "code": "UI-GEN-DRP",
+                "author": "planner",
+                "well_id": well.id,
+            },
+        )
+        program_id = program.id
+
+    controller = ReviewController()
+    window = _open_window(controller, workspace)
+    try:
+        _select_navigation_page(window, "Procedure Builder")
+        page = window.procedure_builder_page
+        page.title_input.setText("Generated UI Procedure")
+        page.code_input.setText("UI-GEN-PROC")
+        page.author_input.setText("planner")
+        page.program_combo.setCurrentIndex(page.program_combo.findData(program_id))
+        page.generate_button.click()
+        assert page._program_id is not None
+        assert page.step_list.count() > 0
+        mapping = page.source_mapping_text.toPlainText()
+        assert "a_cover — SOURCE_REFERENCES" in mapping
+        assert "g_hydraulics — SOURCE_REFERENCES" in mapping
+        assert "q_records — PROCEDURE_FAMILY / completion_handover v1" in mapping
+        page.step_list.setCurrentRow(0)
+        assert page.step_instructions_input.toPlainText().startswith("AUTHOR INPUT REQUIRED")
+        assert "author_input_required:instructions" in page.step_parameters_input.toPlainText()
+        with workspace.database.read_only() as session:
+            procedure = EngineeringRepository(session).get_procedure(page._program_id)
+            assert procedure.program_revision_id == program_id
+            assert str(procedure.status) == "DRAFT"
     finally:
         window.close()
 
