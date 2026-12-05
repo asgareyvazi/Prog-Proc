@@ -12,7 +12,7 @@
 #
 # Verified on CPython 3.11 and 3.14 (Linux and Windows wheels).
 #
-# Generated on 2026-12-01.
+# Generated on 2026-10-20.
 
 boolean.py==5.0
 CacheControl==0.15.0
@@ -20,8 +20,8 @@ certifi==2026.11.20
 charset-normalizer==3.5.3
 cyclonedx-python-lib==11.14.0
 defusedxml==0.7.1
-filelock==4.3.2
-idna==3.20
+filelock==4.3.3
+idna==3.21
 license-expression==30.4.4
 markdown-it-py==4.3.0
 mdurl==0.1.2
