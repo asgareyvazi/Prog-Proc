@@ -744,6 +744,7 @@ class ProgramBuilderPage(_AuthoringPageBase):
                     expected_updated_at=self._token(session, program),
                     changes={
                         "title": self.section_title_input.text(),
+                        "section_key": self.section_key_input.text(),
                         "completion_state": self.section_state_combo.currentText(),
                         "source_reference": self.section_source_input.text() or None,
                         "content": self.section_content_input.toPlainText(),
