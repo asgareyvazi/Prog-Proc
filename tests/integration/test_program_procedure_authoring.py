@@ -434,6 +434,13 @@ def test_procedure_links_to_exact_program_revision_and_flags_staleness(session, 
     assert link["link_status"] == "LINKED"
     assert link["program_revision_id"] == program.id
     assert link["review_needed"] is False
+    from drilling_intelligence.database.audit import AuditLog
+
+    link_event = AuditLog(session).trail("procedure_record", procedure.id, limit=5)[0]
+    assert link_event.action == "engineering.procedure_program_link_changed"
+    assert link_event.actor == "author-a"
+    assert link_event.detail["previous_program_revision_id"] is None
+    assert link_event.detail["program_revision_id"] == program.id
 
     listed = service.program_linked_procedures(program.id)
     assert [e["procedure_id"] for e in listed["linked_procedures"]] == [procedure.id]
@@ -446,6 +453,8 @@ def test_procedure_links_to_exact_program_revision_and_flags_staleness(session, 
     assert link["review_needed"] is True
     assert link["program_revision_id"] == program.id
     assert link["automatic_relink_performed"] is False
+    # Staleness is a live read projection; inspecting it must not persist a status mutation.
+    assert repo.get_procedure(procedure.id).program_link_status == "LINKED"
     listed = service.program_linked_procedures(revised.id)
     assert listed["linked_procedures"] == []
     assert [e["procedure_id"] for e in listed["stale_links"]] == [procedure.id]

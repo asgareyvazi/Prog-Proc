@@ -53,6 +53,28 @@ def test_every_canonical_program_section_has_an_explicit_disposition() -> None:
     )
 
 
+def test_sparse_program_mapping_shows_all_missing_canonical_sections(workspace) -> None:
+    with workspace.database.unit_of_work() as session:
+        well = WellRepository(session).create_well(name="GEN-SPARSE")
+        service = EngineeringAuthoringService(session)
+        program = service.repository.create_program(
+            code="P-SPARSE", title="Sparse", author="a", well_id=well.id
+        )
+        procedure = _generated(service, program)
+        generated = next(
+            item for item in procedure.provenance if item.get("event") == "generated_from_program"
+        )
+        mappings = generated["mapping"]
+        assert len(mappings) == 17
+        assert {item["section_key"] for item in mappings} == set(
+            PROGRAM_SECTION_PROCEDURE_DISPOSITION
+        )
+        assert all(item["completion_state"] == "MISSING" for item in mappings)
+        assert all(item["is_present"] is False for item in mappings)
+        assert all(item["program_section_id"] is None for item in mappings)
+        assert service.repository.list_procedure_steps(procedure.id) == []
+
+
 def test_generation_retains_all_section_mapping_and_only_makes_operational_steps(workspace) -> None:
     with workspace.database.unit_of_work() as session:
         well = WellRepository(session).create_well(name="GEN-1")

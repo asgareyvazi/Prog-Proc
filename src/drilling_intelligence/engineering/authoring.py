@@ -12,12 +12,19 @@ import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.enums import ProcedureLifecycle, ProgramLifecycle
 from ..core.errors import ValidationError
 from ..database.audit import AuditLog
-from ..database.models import ProcedureStep, ProgramSection, ProgramTarget
+from ..database.models import (
+    DrillingProgram,
+    ProcedureRecord,
+    ProcedureStep,
+    ProgramSection,
+    ProgramTarget,
+)
 from .repository import EngineeringRepository
 
 _TARGET_PARAMETER_FIELDS_BY_FAMILY: dict[str, tuple[tuple[str, str], ...]] = {
@@ -1146,10 +1153,54 @@ class EngineeringAuthoringService:
                     else None
                 ),
                 "explicitly_associated_target_ids": [target.id for target in section_targets],
+                "is_present": True,
             }
             mapping.append(entry)
             if family_key in PROCEDURE_FAMILIES:
                 family_sections.append((section, family_key, disposition, section_targets))
+
+        # A sparse or hand-authored Program still needs a reviewable disposition for every
+        # canonical section. Missing entries are projections only: they are not persisted as
+        # invented ProgramSection rows and never produce Procedure steps.
+        from .templates import PROGRAM_TEMPLATES
+
+        canonical_sections = PROGRAM_TEMPLATES["professional_drilling_program_17"]["sections"]
+        present_keys = {section.section_key for section in sections}
+        for canonical_sequence, (section_key, title) in enumerate(canonical_sections, start=1):
+            if section_key in present_keys:
+                continue
+            disposition = PROGRAM_SECTION_PROCEDURE_DISPOSITION[section_key]
+            family_key = disposition.get("family")
+            mapping.append(
+                {
+                    "program_section_id": None,
+                    "sequence": canonical_sequence,
+                    "section_key": section_key,
+                    "title": title,
+                    "disposition": disposition["disposition"],
+                    "reason": disposition["reason"],
+                    "completion_state": "MISSING",
+                    "source_reference": None,
+                    "content": "",
+                    "origin": None,
+                    "provenance": [],
+                    "procedure_family": family_key,
+                    "procedure_family_version": (
+                        PROCEDURE_FAMILIES[family_key]["version"]
+                        if family_key in PROCEDURE_FAMILIES
+                        else None
+                    ),
+                    "explicitly_associated_target_ids": [],
+                    "is_present": False,
+                }
+            )
+        canonical_rank = {key: index for index, (key, _title) in enumerate(canonical_sections)}
+        mapping.sort(
+            key=lambda item: (
+                canonical_rank.get(item["section_key"], len(canonical_rank)),
+                item["sequence"],
+            )
+        )
 
         procedure = self.repository.create_procedure(
             title=title.strip(),
@@ -1394,8 +1445,12 @@ class EngineeringAuthoringService:
             raise ValidationError(
                 "a Procedure can only link to a Program of the same well; cross-well links are refused"
             )
-        if not str(by or "").strip():
+        actor = str(by or "").strip()
+        if not actor:
             raise ValidationError("a Program link requires a declared actor attribution")
+        if len(actor) > 80:
+            raise ValidationError("Program link actor attribution must be at most 80 characters")
+        previous_program_id = procedure.program_revision_id
         procedure.program_revision_id = program.id
         procedure.program_link_status = "LINKED"
         self._append_status_note(
@@ -1405,6 +1460,21 @@ class EngineeringAuthoringService:
             + (f" ({note.strip()})" if note.strip() else ""),
         )
         self._touch(procedure)
+        self.session.flush()
+        AuditLog(self.session).record(
+            action="engineering.procedure_program_link_changed",
+            subject_type="procedure_record",
+            subject_id=procedure.id,
+            actor=actor,
+            detail={
+                "procedure_id": procedure.id,
+                "previous_program_revision_id": previous_program_id,
+                "program_revision_id": program.id,
+                "program_code": program.code,
+                "program_revision": program.revision,
+                "note": note.strip(),
+            },
+        )
         self.session.flush()
         return procedure
 
@@ -1420,17 +1490,20 @@ class EngineeringAuthoringService:
                 "review_needed": False,
             }
         program = self.repository.get_program(linked_id)
-        current = self.repository.list_programs(
-            well_id=program.well_id or "", include_superseded=True, limit=0
-        )
-        current_same_code = next(
-            (row for row in current if row.code == program.code and row.is_current),
-            None,
-        )
-        stale = current_same_code is not None and current_same_code.id != program.id
-        if stale:
-            procedure.program_link_status = "STALE"
-            self.session.flush()
+        if program.code:
+            current_same_code = self.session.scalar(
+                select(DrillingProgram).where(
+                    DrillingProgram.code == program.code,
+                    DrillingProgram.is_current.is_(True),
+                )
+            )
+            stale = not program.is_current or (
+                current_same_code is not None and current_same_code.id != program.id
+            )
+        else:
+            stale = not program.is_current
+        # This is a projection only. In particular, a show/list operation must never
+        # write back a cached link status or advance the Procedure concurrency token.
         return {
             "procedure_id": procedure.id,
             "program_revision_id": program.id,
@@ -1445,13 +1518,9 @@ class EngineeringAuthoringService:
     def program_linked_procedures(self, program_id: str) -> dict[str, Any]:
         """List procedures linked to this exact Program revision and any stale ones."""
         program = self.repository.get_program(program_id)
-        from sqlalchemy import select as _select
-
-        from ..database.models import ProcedureRecord
-
         rows = list(
             self.session.scalars(
-                _select(ProcedureRecord).where(ProcedureRecord.program_revision_id.isnot(None))
+                select(ProcedureRecord).where(ProcedureRecord.program_revision_id.isnot(None))
             )
         )
         linked, stale = [], []

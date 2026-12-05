@@ -101,7 +101,7 @@ drillintel procedures show <GENERATED_PROCEDURE_ID> --workspace /path/to/workspa
 drillintel procedures validate <GENERATED_PROCEDURE_ID> --workspace /path/to/workspace --json
 ```
 
-The Procedure `show` payload exposes the persisted section disposition/source map, exact Program revision, step parameters, source references and `required_author_inputs` validation. The Qt Procedure Builder shows the section map and presents each prompt in the step editor. This is a draft-preparation aid, not a controlled procedure library or field-authorized instruction generator.
+The Procedure `show` payload exposes the persisted section disposition/source map, exact Program revision, step parameters, source references and `required_author_inputs` validation. The persisted map includes all 17 canonical A–Q sections even when a sparse Program has no corresponding `ProgramSection`: absent entries are explicitly marked `completion_state: MISSING`, `is_present: false`, have no invented section ID, and do not generate steps. The Qt Procedure Builder labels these missing sections. This is a draft-preparation aid, not a controlled procedure library or field-authorized instruction generator.
 
 The validation result is structural completeness only. It is not an engineering safety assessment, calculation, approval, or assurance claim.
 
@@ -121,7 +121,7 @@ Use the analogous `procedures` command group for Procedure revisions. `show` inc
 
 ## Exact Program revision linkage
 
-Migration `0028` adds `program_revision_id` / `program_link_status` to `procedure_record`. A current DRAFT Procedure can be linked to one exact Program revision by record ID — never inferred from names or titles. Cross-well links are refused. When a new Program revision becomes current, the existing link is reported as `STALE` and flagged `review_needed`; nothing is relinked automatically.
+Migration `0028` adds `program_revision_id` / `program_link_status` to `procedure_record`. A current DRAFT Procedure can be linked to one exact Program revision by record ID — never inferred from names or titles. Cross-well links are refused. Each link change appends `engineering.procedure_program_link_changed` to the append-only audit trail with the declared actor, previous/new exact revision IDs and note. When a new Program revision becomes current, the existing link is projected as `STALE` and flagged `review_needed`; reads do not mutate the Procedure or its cached status, and nothing is relinked automatically. The actor is attribution only, not authentication.
 
 ```sh
 drillintel procedures link-program <PROCEDURE_ID> --program <PROGRAM_ID> \

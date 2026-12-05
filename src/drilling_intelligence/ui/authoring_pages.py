@@ -1210,7 +1210,8 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             self.source_mapping_text.setPlainText(
                 "\n".join(
                     f"{item.get('sequence')}. {item.get('section_key')} — "
-                    f"{item.get('disposition')}"
+                    f"{item.get('disposition')} [{item.get('completion_state', 'UNKNOWN')}]"
+                    + (" [MISSING FROM PROGRAM]" if item.get("is_present") is False else "")
                     + (
                         f" / {item.get('procedure_family')} v{item.get('procedure_family_version')}"
                         if item.get("procedure_family")
