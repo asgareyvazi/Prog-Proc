@@ -23,7 +23,7 @@ knowledge layer's content-addressed fact ids do.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Select, func, inspect, select
@@ -1149,6 +1149,21 @@ class OperationsRepository:
                 target=target.value,
                 allowed=[value.value for value in NPT_LIFECYCLE_TRANSITIONS[current]],
             )
+        # Preserve causal order in the event timestamps even on hosts whose wall clock has
+        # coarser resolution than the time between consecutive transitions. SQLite-backed
+        # workspaces read timezone-aware values back as naive datetimes, so normalize before
+        # comparing; the one-microsecond adjustment is an ordering tie-break, not a new event.
+        latest_event_at = self.session.execute(
+            select(func.max(NptLifecycleEvent.created_at)).where(
+                NptLifecycleEvent.npt_record_id == row.id
+            )
+        ).scalar_one_or_none()
+        event_time = datetime.now(UTC)
+        if latest_event_at is not None:
+            if latest_event_at.tzinfo is None:
+                latest_event_at = latest_event_at.replace(tzinfo=UTC)
+            if event_time <= latest_event_at:
+                event_time = latest_event_at + timedelta(microseconds=1)
         event_row = NptLifecycleEvent(
             id=new_id("nptlife"),
             npt_record_id=row.id,
@@ -1156,6 +1171,7 @@ class OperationsRepository:
             to_status=target.value,
             actor=actor_value,
             reason=reason_value,
+            created_at=event_time,
         )
         self.session.add(event_row)
         # The database trigger requires the immutable event to exist before the state update.

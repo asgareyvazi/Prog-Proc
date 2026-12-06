@@ -71,6 +71,8 @@ def test_npt_lifecycle_transition_is_attributed_immutable_and_stale_guarded(work
         reason="event explicitly reopened after new evidence",
     )
     history = operations.npt_lifecycle_history(record_id)
+    assert [row["created_at"] for row in history] == sorted(row["created_at"] for row in history)
+    assert len({row["created_at"] for row in history}) == len(history)
     assert [(row["from_status"], row["to_status"]) for row in history] == [
         ("UNKNOWN", "OPEN"),
         ("OPEN", "CLOSED"),
