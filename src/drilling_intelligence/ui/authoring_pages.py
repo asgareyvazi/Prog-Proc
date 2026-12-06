@@ -8,6 +8,7 @@ approval, exact-revision linkage) are enforced by the service; the widgets only 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -909,9 +910,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         mid_layout = QVBoxLayout(middle)
         mid_layout.addWidget(QLabel("Steps (ordered)"))
         self.step_list = QListWidget()
-        self.step_list.currentItemChanged.connect(
-            lambda *_: (self._load_step(), self._refresh_executions())
-        )
+        self.step_list.currentItemChanged.connect(self._execution_step_changed)
         mid_layout.addWidget(self.step_list)
         step_buttons = QHBoxLayout()
         self.step_add_button = QPushButton("Add step")
@@ -1005,12 +1004,28 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         self.exec_outcome_combo.addItems(["EXECUTED", "NOT_EXECUTED", "DEVIATED"])
         self.exec_note_input = QLineEdit()
         self.exec_note_input.setPlaceholderText("optional note")
+        self.exec_evidence_input = QTextEdit()
+        self.exec_evidence_input.setPlaceholderText(
+            'JSON array of source/evidence references, e.g. [{"source_reference":"DDR-01", "locator":{"page":1}}]'
+        )
+        self.exec_evidence_input.setMaximumHeight(72)
         self.exec_record_button = QPushButton("Record execution on selected step")
+        self.exec_policy_label = QLabel(
+            "Execution is blocked until an approved, current Procedure and exact current Program link are selected."
+        )
+        self.exec_policy_label.setWordWrap(True)
         self.exec_record_button.clicked.connect(self._record_execution)
         self.exec_list = QListWidget()
         exec_form.addRow("Performed by", self.exec_performer_input)
         exec_form.addRow("Outcome", self.exec_outcome_combo)
         exec_form.addRow("Note", self.exec_note_input)
+        exec_form.addRow("Evidence references (JSON)", self.exec_evidence_input)
+        exec_form.addRow(self.exec_policy_label)
+        exec_form.addRow(
+            QLabel(
+                "Recording requires a current APPROVED Procedure; declared actor text is not authentication."
+            )
+        )
         exec_form.addRow(self.exec_record_button)
         exec_form.addRow(QLabel("Recorded executions (append-only):"))
         exec_form.addRow(self.exec_list)
@@ -1142,6 +1157,17 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             self._notify("Performed-by attribution is required.")
             return
         try:
+            evidence_text = self.exec_evidence_input.toPlainText().strip()
+            try:
+                evidence = json.loads(evidence_text) if evidence_text else []
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"Evidence JSON is invalid at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+                ) from exc
+            if not isinstance(evidence, list) or any(
+                not isinstance(item, dict) for item in evidence
+            ):
+                raise ValueError("Evidence must be a JSON array containing only objects.")
             with _workspace_session(self._workspace()) as session:
                 _repo, service = self._services(session)
                 event = service.record_step_execution(
@@ -1150,11 +1176,57 @@ class ProcedureBuilderPage(_AuthoringPageBase):
                     performed_by=performer,
                     outcome=self.exec_outcome_combo.currentText(),
                     note=self.exec_note_input.text().strip(),
+                    evidence=evidence,
                 )
             self._refresh_executions()
             self._notify(f"Execution recorded on step (append-only): {event['outcome']}.")
         except Exception as exc:  # noqa: BLE001
             self._error(exc)
+
+    def _execution_step_changed(self, *_args: Any) -> None:
+        self._load_step()
+        self._refresh_execution_policy()
+        self._refresh_executions()
+
+    def _set_execution_policy(self, link: dict[str, Any] | None = None) -> None:
+        """Recompute the UI affordance from current domain state; the service rechecks it."""
+        reason = ""
+        if self._program_id is None or self._record is None:
+            reason = "Open a Procedure revision first."
+        elif not bool(self._record.is_current):
+            reason = "Execution is blocked: this is a historical Procedure revision."
+        elif str(self._record.status) != "APPROVED":
+            reason = "Execution is blocked: this Procedure revision is not APPROVED."
+        elif link is None or link.get("link_status") == "NONE":
+            reason = (
+                "Execution is blocked: link this Procedure to an exact current Program revision."
+            )
+        elif link.get("link_status") != "LINKED":
+            reason = "Execution is blocked: the linked Program revision is stale; review and relink through authoring."
+        elif self._selected_step_id() is None:
+            reason = "Select a step in this exact Procedure revision to enable recording."
+        self.exec_record_button.setEnabled(not reason)
+        self.exec_policy_label.setText(
+            reason
+            or "Ready to record on the selected step. The service revalidates status and exact Program dependency. "
+            "Performer text is declared attribution, not authenticated identity."
+        )
+
+    def _refresh_execution_policy(self) -> None:
+        if self._program_id is None:
+            self._set_execution_policy()
+            return
+        try:
+            with _workspace_session(self._workspace()) as session:
+                repo, service = self._services(session)
+                self._record = repo.get_procedure(self._program_id)
+                link = service.procedure_program_link(self._program_id)
+            self._set_execution_policy(link)
+        except Exception as exc:  # noqa: BLE001 - fail closed when current state cannot be read
+            self.exec_record_button.setEnabled(False)
+            self.exec_policy_label.setText(
+                f"Execution is blocked because current status could not be verified: {exc}"
+            )
 
     def _refresh_executions(self) -> None:
         self.exec_list.clear()
@@ -1167,14 +1239,43 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             with _workspace_session(self._workspace()) as session:
                 _repo, service = self._services(session)
                 events = service.list_step_executions(self._program_id, step_id)
-        except Exception:  # noqa: BLE001 - panel degrades silently, never crashes the page
+        except Exception as exc:  # noqa: BLE001 - panel degrades without losing visible policy status
+            self.exec_list.addItem(f"Execution history unavailable: {exc}")
             return
         for ev in events:
-            self.exec_list.addItem(
-                f"{ev.get('recorded_at', '?')} — {ev.get('outcome')} by "
+            evidence = ev.get("evidence") or []
+            evidence_refs = [
+                str(
+                    item.get("source_reference")
+                    or item.get("evidence_id")
+                    or item.get("document_version_id")
+                    or item.get("document_id")
+                    or item.get("source_id")
+                    or item.get("artifact_id")
+                    or "reference"
+                )
+                for item in evidence
+                if isinstance(item, dict)
+            ]
+            evidence_label = (
+                f"; evidence: {', '.join(evidence_refs)}"
+                if evidence_refs
+                else "; no evidence references"
+            )
+            legacy_label = (
+                " [LEGACY: mutable provenance, not append-only audit]"
+                if ev.get("immutability_status") == "LEGACY_MUTABLE_STEP_PROVENANCE"
+                else ""
+            )
+            item = QListWidgetItem(
+                f"{ev.get('recorded_at', 'time unavailable')} — {ev.get('outcome')} by "
                 f"{ev.get('performed_by', '?')}"
                 + (f" ({ev.get('note')})" if ev.get("note") else "")
+                + evidence_label
+                + legacy_label
             )
+            item.setToolTip(json.dumps(ev, ensure_ascii=False, indent=2, default=str))
+            self.exec_list.addItem(item)
 
     def _reload_programs(self) -> None:
         self.program_combo.clear()
@@ -1207,22 +1308,63 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         )
         mapping = generation.get("mapping", []) if generation else []
         if mapping:
-            self.source_mapping_text.setPlainText(
-                "\n".join(
+
+            def render_mapping_entry(item: dict[str, Any]) -> str:
+                line = (
                     f"{item.get('sequence')}. {item.get('section_key')} — "
-                    f"{item.get('disposition')} [{item.get('completion_state', 'UNKNOWN')}]"
+                    f"{item.get('disposition')}; Program section completion="
+                    f"{item.get('completion_state', 'UNKNOWN')}"
                     + (" [MISSING FROM PROGRAM]" if item.get("is_present") is False else "")
                     + (
-                        f" / {item.get('procedure_family')} v{item.get('procedure_family_version')}"
+                        f"; family={item.get('procedure_family')} v{item.get('procedure_family_version')}"
                         if item.get("procedure_family")
                         else ""
                     )
-                    + f" — source: {item.get('source_reference') or 'not stated'}; "
-                    f"explicit targets: {len(item.get('explicitly_associated_target_ids', []))}"
-                    for item in mapping
+                    + f" — source: {item.get('source_reference') or 'not stated'}"
                 )
+                if item.get("provenance"):
+                    section_sources = json.dumps(
+                        item["provenance"],
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        default=str,
+                    )
+                    line += f"; section provenance={section_sources}"
+                contexts = item.get("family_target_context", [])
+                if contexts:
+                    target_lines = []
+                    for target in contexts:
+                        values = (
+                            ", ".join(
+                                f"{value.get('field')}={value.get('value')} {value.get('unit')}"
+                                for value in target.get("values", [])
+                            )
+                            or "no transferable values"
+                        )
+                        references = json.dumps(
+                            target.get("source_references", []),
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            default=str,
+                        )
+                        target_lines.append(
+                            f"{target.get('name')}: {values}; source provenance={references}"
+                        )
+                    line += (
+                        " — section/family context only (not assigned to individual steps): "
+                        + "; ".join(target_lines)
+                    )
+                else:
+                    line += f"; explicit targets: {len(item.get('explicitly_associated_target_ids', []))}"
+                return line
+
+            self.source_mapping_text.setPlainText(
+                f"Generated Procedure lifecycle: {self._record.status} "
+                f"(revision {self._record.revision}; current={bool(self._record.is_current)}). "
+                "The status above is separate from each Program section's completion state.\n\n"
+                + "\n".join(render_mapping_entry(item) for item in mapping)
                 + "\n\nSource-only/non-operational sections are not converted into instructions. "
-                "All generated steps remain DRAFT and require human technical completion/review."
+                "Generated steps remain drafts requiring human technical completion and review."
             )
         else:
             self.source_mapping_text.setPlainText(
@@ -1237,8 +1379,9 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             item.setData(Qt.ItemDataRole.UserRole, s.id)
             self.step_list.addItem(item)
         self.link_status_label.setText(str(link.get("link_status", "NONE")))
-        self._refresh_executions()
         status = str(link.get("link_status", "NONE"))
+        self._set_execution_policy(link)
+        self._refresh_executions()
         if status == "STALE":
             self.link_impact_label.setText(
                 "Link impact: STALE — the linked Program revision is superseded. "

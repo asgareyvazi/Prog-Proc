@@ -61,6 +61,12 @@ def test_sparse_program_mapping_shows_all_missing_canonical_sections(workspace) 
             code="P-SPARSE", title="Sparse", author="a", well_id=well.id
         )
         procedure = _generated(service, program)
+        assert procedure.title == "Procedure"
+        assert procedure.code == "PR-1"
+        assert procedure.well_id == well.id
+        assert procedure.created_by == "a"
+        assert procedure.procedure_type == "program_derived"
+        assert procedure.attributes["source_program_revision_id"] == program.id
         generated = next(
             item for item in procedure.provenance if item.get("event") == "generated_from_program"
         )
@@ -81,6 +87,17 @@ def test_generation_retains_all_section_mapping_and_only_makes_operational_steps
         service = EngineeringAuthoringService(session)
         program = _make_program(service, well.id)
         procedure = _generated(service, program)
+        assert procedure.title == "Procedure"
+        assert procedure.code == "PR-1"
+        assert procedure.well_id == well.id
+        assert procedure.created_by == "a"
+        assert procedure.procedure_type == "multi_family"
+        assert procedure.attributes["source_program_revision_id"] == program.id
+        assert set(procedure.attributes["procedure_family_versions"]) == {
+            item["family"]
+            for item in PROGRAM_SECTION_PROCEDURE_DISPOSITION.values()
+            if item.get("family")
+        }
         steps = service.repository.list_procedure_steps(procedure.id)
 
         generated = next(
@@ -140,7 +157,21 @@ def test_exactly_associated_program_values_are_carried_with_units_and_provenance
             planned_mud_weight_value=12.4,
             planned_mud_weight_unit="ppg",
             attributes={"program_section_key": "e_mud"},
-            provenance=[{"source_reference": "DR-17, table 4"}],
+            provenance=[
+                {
+                    "source_reference": "DR-17, table 4",
+                    "document_id": "doc-mud-17",
+                    "document_version_id": "ver-mud-17-r2",
+                    "sha256": "0123456789abcdef",
+                    "locator": {"table": 4, "row": 8},
+                },
+                {
+                    "source_reference": "MUD-LAB-03, test 6",
+                    "source_id": "lab-record-03",
+                    "source_version": "rev-6",
+                    "locator": {"page": 2, "table": 1},
+                },
+            ],
         )
         procedure = _generated(service, program)
         steps = [
@@ -149,18 +180,36 @@ def test_exactly_associated_program_values_are_carried_with_units_and_provenance
             if "mud_preparation_treatment" in step.title
         ]
         assert steps
+        generated = next(
+            item for item in procedure.provenance if item.get("event") == "generated_from_program"
+        )
+        mud_mapping = next(item for item in generated["mapping"] if item["section_key"] == "e_mud")
+        assert (
+            mud_mapping["content"] == "Synthetic planned mud density basis: source document DR-17."
+        )
+        assert mud_mapping["source_reference"] == "DR-17, section 4.2"
+        [target_context] = mud_mapping["family_target_context"]
+        assert target_context["values"] == [
+            {
+                "field": "planned_mud_weight_value",
+                "value": 12.4,
+                "unit": "ppg",
+                "source_references": target_context["source_references"],
+            }
+        ]
+        assert [source["source_reference"] for source in target_context["source_references"]] == [
+            "DR-17, table 4",
+            "MUD-LAB-03, test 6",
+        ]
+        assert target_context["source_references"][0]["document_version_id"] == "ver-mud-17-r2"
+        assert target_context["source_references"][0]["sha256"] == "0123456789abcdef"
+        assert target_context["source_references"][1]["source_version"] == "rev-6"
+        assert target_context["applicability"] == "SECTION_OR_FAMILY_CONTEXT_NOT_ASSIGNED_TO_STEPS"
         for step in steps:
             params = step.parameters
-            section_context = next(p for p in params if p["name"] == "program_section_context")
-            assert (
-                section_context["value"]
-                == "Synthetic planned mud density basis: source document DR-17."
-            )
-            assert section_context["source_reference"] == "DR-17, section 4.2"
-            target = next(p for p in params if p["name"] == "planned_mud_weight_value")
-            assert target["value"] == 12.4
-            assert target["unit"] == "ppg"
-            assert target["provenance"][0]["program_target_id"]
+            assert not any(p["name"] == "planned_mud_weight_value" for p in params)
+            assert not any(p["name"] == "program_section_context" for p in params)
+            assert all(p["name"].startswith("author_input_required:") for p in params)
             assert any(
                 p["name"] == "author_input_required:instructions"
                 and p["value"]["expected_input"] == "approved instruction text"

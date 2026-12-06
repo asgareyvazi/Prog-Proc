@@ -1045,7 +1045,14 @@ def test_procedure_builder_generates_and_displays_exact_program_source_map(
         mapping = page.source_mapping_text.toPlainText()
         assert "a_cover — SOURCE_REFERENCES" in mapping
         assert "g_hydraulics — SOURCE_REFERENCES" in mapping
-        assert "q_records — PROCEDURE_FAMILY [DRAFT] / completion_handover v1" in mapping
+        assert "Generated Procedure lifecycle: DRAFT" in mapping
+        assert (
+            "q_records — PROCEDURE_FAMILY; Program section completion=OWNER_DECISION_REQUIRED; "
+            "family=completion_handover v1" in mapping
+        )
+        assert (
+            "The status above is separate from each Program section's completion state." in mapping
+        )
         page.step_list.setCurrentRow(0)
         assert page.step_instructions_input.toPlainText().startswith("AUTHOR INPUT REQUIRED")
         assert "author_input_required:instructions" in page.step_parameters_input.toPlainText()

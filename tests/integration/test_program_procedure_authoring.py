@@ -459,7 +459,7 @@ def test_procedure_links_to_exact_program_revision_and_flags_staleness(session, 
     assert listed["linked_procedures"] == []
     assert [e["procedure_id"] for e in listed["stale_links"]] == [procedure.id]
 
-    # Cross-well links are refused.
+    # A separate stale link on another well/Program identity must not leak into this result.
     other_well = WellRepository(session).create_well(
         "OTHER-01",
         project_id=hierarchy["project"].id,
@@ -468,6 +468,21 @@ def test_procedure_links_to_exact_program_revision_and_flags_staleness(session, 
     other_program = repo.create_program(
         code="OTHER-DRP", title="Other", author="a", well_id=other_well.id
     )
+    other_procedure = repo.create_procedure(
+        code="OTHER-DRP-P", title="Other linked procedure", created_by="b", well_id=other_well.id
+    )
+    service.link_procedure_to_program(
+        other_procedure.id,
+        other_program.id,
+        expected_updated_at=_stamp(other_procedure),
+        by="b",
+    )
+    other_revision = repo.revise_program(other_program.id, by="b")
+    listed_other = service.program_linked_procedures(other_revision.id)
+    assert [entry["procedure_id"] for entry in listed_other["stale_links"]] == [other_procedure.id]
+    listed_original = service.program_linked_procedures(revised.id)
+    assert [entry["procedure_id"] for entry in listed_original["stale_links"]] == [procedure.id]
+
     procedure2 = repo.create_procedure(
         code="W-17-LINK-P2",
         title="Other procedure",

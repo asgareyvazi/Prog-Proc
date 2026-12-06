@@ -365,17 +365,27 @@ def test_cli_generates_source_mapped_procedure_from_exact_program_revision(
         row["section_key"] == "e_mud" and row["source_reference"] == "MUD-SRC-5, table 2"
         for row in mapping
     )
+    mud_mapping = next(row for row in mapping if row["section_key"] == "e_mud")
+    [target_context] = mud_mapping["family_target_context"]
+    assert target_context["program_target_id"] == target["id"]
+    assert target_context["values"] == [
+        {
+            "field": "planned_mud_weight_value",
+            "value": 11.8,
+            "unit": "ppg",
+            "source_references": [{"source_reference": "MUD-SRC-5, table 3"}],
+        }
+    ]
+    assert target_context["applicability"] == "SECTION_OR_FAMILY_CONTEXT_NOT_ASSIGNED_TO_STEPS"
     mud_steps = [row for row in generated["steps"] if "mud_preparation_treatment" in row["title"]]
     assert mud_steps
     for step in mud_steps:
         assert step["instructions"].startswith("AUTHOR INPUT REQUIRED")
         assert "PLACEHOLDER" not in step["instructions"]
-        target_value = next(
-            p for p in step["parameters"] if p["name"] == "planned_mud_weight_value"
+        assert not any(p["name"] == "planned_mud_weight_value" for p in step["parameters"])
+        assert step["provenance"][-1]["target_applicability"] == (
+            "SECTION_OR_FAMILY_CONTEXT_NOT_ASSIGNED_TO_STEPS"
         )
-        assert target_value["value"] == 11.8
-        assert target_value["unit"] == "ppg"
-        assert target_value["provenance"][0]["program_target_id"] == target["id"]
     assert generated["structural_validation"]["ready_for_review"] is False
     assert generated["structural_validation"]["required_author_inputs"]
 

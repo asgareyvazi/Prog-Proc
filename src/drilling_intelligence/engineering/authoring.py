@@ -8,6 +8,7 @@ unapproved calculations.
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -19,6 +20,9 @@ from ..core.enums import ProcedureLifecycle, ProgramLifecycle
 from ..core.errors import ValidationError
 from ..database.audit import AuditLog
 from ..database.models import (
+    AuditEvent,
+    Document,
+    DocumentVersion,
     DrillingProgram,
     ProcedureRecord,
     ProcedureStep,
@@ -47,11 +51,115 @@ _TARGET_PARAMETER_FIELDS_BY_FAMILY: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
-def _target_source_reference(target: ProgramTarget) -> str | None:
-    for entry in target.provenance or []:
-        if isinstance(entry, dict) and entry.get("source_reference"):
-            return str(entry["source_reference"])
-    return None
+_EXECUTION_EVIDENCE_ID_FIELDS = (
+    "source_reference",
+    "evidence_id",
+    "document_id",
+    "document_version_id",
+    "source_id",
+    "artifact_id",
+)
+_MAX_EXECUTION_EVIDENCE_ITEMS = 50
+_MAX_EXECUTION_EVIDENCE_BYTES = 65536
+
+
+def _validate_execution_evidence(evidence: Any, session: Session) -> list[dict[str, Any]]:
+    """Validate and snapshot evidence references while preserving all supplied fields."""
+    if evidence is None:
+        return []
+    if not isinstance(evidence, list):
+        raise ValidationError("execution evidence must be a JSON array of reference objects")
+    if len(evidence) > _MAX_EXECUTION_EVIDENCE_ITEMS:
+        raise ValidationError(
+            "execution evidence may contain at most 50 references",
+            maximum=_MAX_EXECUTION_EVIDENCE_ITEMS,
+        )
+    normalized: list[dict[str, Any]] = []
+    total_bytes = 0
+    for index, item in enumerate(evidence):
+        if not isinstance(item, dict) or not item:
+            raise ValidationError(
+                "each execution evidence entry must be a non-empty reference object",
+                evidence_index=index,
+            )
+        if not any(
+            isinstance(item.get(field), str) and item[field].strip()
+            for field in _EXECUTION_EVIDENCE_ID_FIELDS
+        ):
+            raise ValidationError(
+                "each execution evidence object must identify a source, evidence, or document",
+                evidence_index=index,
+                required_any_of=list(_EXECUTION_EVIDENCE_ID_FIELDS),
+            )
+        if "locator" in item and (
+            not isinstance(item["locator"], dict)
+            or not any(value not in (None, "", [], {}) for value in item["locator"].values())
+        ):
+            raise ValidationError(
+                "an evidence locator, when supplied, must be an object with at least one location value",
+                evidence_index=index,
+            )
+        document_id = item.get("document_id")
+        version_id = item.get("document_version_id")
+        if document_id is not None and not isinstance(document_id, str):
+            raise ValidationError(
+                "document_id evidence references must be strings", evidence_index=index
+            )
+        if version_id is not None and not isinstance(version_id, str):
+            raise ValidationError(
+                "document_version_id evidence references must be strings", evidence_index=index
+            )
+        if version_id:
+            version = session.get(DocumentVersion, version_id)
+            if version is None:
+                raise ValidationError(
+                    "execution evidence references an unknown document version",
+                    evidence_index=index,
+                    document_version_id=version_id,
+                )
+            if document_id and version.document_id != document_id:
+                raise ValidationError(
+                    "document_id does not match the referenced document version",
+                    evidence_index=index,
+                    document_id=document_id,
+                    document_version_id=version_id,
+                )
+        elif document_id and session.get(Document, document_id) is None:
+            raise ValidationError(
+                "execution evidence references an unknown registered document",
+                evidence_index=index,
+                document_id=document_id,
+            )
+        sha256 = item.get("sha256")
+        if sha256 is not None and (
+            not isinstance(sha256, str)
+            or len(sha256) != 64
+            or any(character not in "0123456789abcdefABCDEF" for character in sha256)
+        ):
+            raise ValidationError(
+                "evidence sha256 must be a 64-character hexadecimal digest", evidence_index=index
+            )
+        try:
+            encoded = json.dumps(item, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError(
+                "execution evidence must contain only finite JSON values",
+                evidence_index=index,
+            ) from exc
+        total_bytes += len(encoded.encode("utf-8"))
+        if total_bytes > _MAX_EXECUTION_EVIDENCE_BYTES:
+            raise ValidationError(
+                "execution evidence exceeds the 64 KiB total limit",
+                maximum_bytes=_MAX_EXECUTION_EVIDENCE_BYTES,
+            )
+        # Round-trip to create a detached JSON snapshot; unknown application metadata is kept.
+        normalized.append(json.loads(encoded))
+    return normalized
+
+
+def _target_source_references(target: ProgramTarget) -> list[dict[str, Any]]:
+    """Return every source/provenance entry for a target without first-source truncation."""
+    return [dict(entry) for entry in target.provenance or [] if isinstance(entry, dict)]
 
 
 def _target_section_association(
@@ -120,6 +228,11 @@ class EngineeringAuthoringService:
             )
             return normalized.isoformat()
         return str(stamp)
+
+    @staticmethod
+    def _audit_timestamp(moment: datetime) -> str:
+        normalized = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
+        return normalized.isoformat()
 
     @staticmethod
     def _touch(row: Any) -> None:
@@ -1090,11 +1203,10 @@ class EngineeringAuthoringService:
         """Create an actionable, explicitly incomplete Procedure draft from one Program revision.
 
         Only canonical sections classified as operational generate procedure-family steps.
-        Every generated step carries the exact Program-section content, optional explicitly
-        associated target values, source IDs, and field-specific author-input requirements.
-        Non-operational and source-context sections remain visible in a complete mapping on the
-        Procedure revision; they are not turned into fictitious instructions. No step is approved
-        or technically completed by generation.
+        Section prose, explicitly associated target values, source IDs and provenance remain in
+        the complete source mapping. They are not copied to each generated step unless a reviewed
+        step-applicability mapping exists. Non-operational sections are never turned into
+        fictitious instructions; generated steps remain technically incomplete and unapproved.
         """
         from .templates import (
             PROCEDURE_FAMILIES,
@@ -1134,6 +1246,27 @@ class EngineeringAuthoringService:
                 }
             section_targets = section_targets_by_id[section.id]
             family_key = disposition.get("family")
+            target_context = [
+                {
+                    "program_target_id": target.id,
+                    "name": target.name,
+                    "values": [
+                        {
+                            "field": field,
+                            "value": value,
+                            "unit": unit,
+                            "source_references": _target_source_references(target),
+                        }
+                        for field, value, unit in _procedure_target_values(target, family_key)
+                    ],
+                    "source_references": _target_source_references(target),
+                    "target_provenance": [
+                        dict(item) for item in target.provenance or [] if isinstance(item, dict)
+                    ],
+                    "applicability": "SECTION_OR_FAMILY_CONTEXT_NOT_ASSIGNED_TO_STEPS",
+                }
+                for target in section_targets
+            ]
             entry = {
                 "program_section_id": section.id,
                 "sequence": section.sequence,
@@ -1153,6 +1286,7 @@ class EngineeringAuthoringService:
                     else None
                 ),
                 "explicitly_associated_target_ids": [target.id for target in section_targets],
+                "family_target_context": target_context,
                 "is_present": True,
             }
             mapping.append(entry)
@@ -1166,7 +1300,9 @@ class EngineeringAuthoringService:
 
         canonical_sections = PROGRAM_TEMPLATES["professional_drilling_program_17"]["sections"]
         present_keys = {section.section_key for section in sections}
-        for canonical_sequence, (section_key, title) in enumerate(canonical_sections, start=1):
+        for canonical_sequence, (section_key, canonical_title) in enumerate(
+            canonical_sections, start=1
+        ):
             if section_key in present_keys:
                 continue
             disposition = PROGRAM_SECTION_PROCEDURE_DISPOSITION[section_key]
@@ -1176,7 +1312,7 @@ class EngineeringAuthoringService:
                     "program_section_id": None,
                     "sequence": canonical_sequence,
                     "section_key": section_key,
-                    "title": title,
+                    "title": canonical_title,
                     "disposition": disposition["disposition"],
                     "reason": disposition["reason"],
                     "completion_state": "MISSING",
@@ -1191,6 +1327,7 @@ class EngineeringAuthoringService:
                         else None
                     ),
                     "explicitly_associated_target_ids": [],
+                    "family_target_context": [],
                     "is_present": False,
                 }
             )
@@ -1202,12 +1339,28 @@ class EngineeringAuthoringService:
             )
         )
 
+        family_versions = {
+            family_key: PROCEDURE_FAMILIES[family_key]["version"]
+            for _section, family_key, _disposition, _targets in family_sections
+        }
+        procedure_type = (
+            next(iter(family_versions))
+            if len(family_versions) == 1
+            else "multi_family"
+            if family_versions
+            else "program_derived"
+        )
         procedure = self.repository.create_procedure(
             title=title.strip(),
             code=str(code or ""),
+            procedure_type=procedure_type,
             created_by=created_by.strip(),
             origin="DERIVED",
             well_id=well_id,
+            attributes={
+                "source_program_revision_id": program.id,
+                "procedure_family_versions": family_versions,
+            },
             provenance=[
                 {
                     "event": "generated_from_program",
@@ -1223,48 +1376,11 @@ class EngineeringAuthoringService:
         )
         token = self._token(procedure)
         sequence = 0
-        for section, family_key, _disposition, section_targets in family_sections:
+        for section, family_key, _disposition, _section_targets in family_sections:
             family = PROCEDURE_FAMILIES[family_key]
-            family_parameters = (
-                [
-                    {
-                        "name": "program_section_context",
-                        "value": section.content,
-                        "unit": "source text",
-                        "source_reference": section.source_reference,
-                        "provenance": [
-                            {
-                                "program_revision_id": program.id,
-                                "program_section_id": section.id,
-                                "completion_state": section.completion_state,
-                                "origin": section.origin,
-                                "section_provenance": section.provenance or [],
-                            }
-                        ],
-                    }
-                ]
-                if section.content.strip()
-                else []
-            )
-            for target in section_targets:
-                for field, value, unit in _procedure_target_values(target, family_key):
-                    family_parameters.append(
-                        {
-                            "name": field,
-                            "value": value,
-                            "unit": unit,
-                            "source_reference": _target_source_reference(target),
-                            "provenance": [
-                                {
-                                    "program_revision_id": program.id,
-                                    "program_target_id": target.id,
-                                    "target_name": target.name,
-                                    "target_attributes": target.attributes or {},
-                                    "target_provenance": target.provenance or [],
-                                }
-                            ],
-                        }
-                    )
+            # Program prose and numeric targets stay in the section/family source map.
+            # They are not copied into every generated step: absent explicit step
+            # applicability, such a copy falsely suggests each value governs each step.
             for step_spec in family["steps"]:
                 sequence += 1
                 step_title = f"[{family_key} v{family['version']}] {step_spec['title']}"
@@ -1321,7 +1437,7 @@ class EngineeringAuthoringService:
                         "step-specific instruction. This draft does not contain an approved "
                         "operating instruction."
                     ),
-                    parameters=[*family_parameters, *required_parameters],
+                    parameters=required_parameters,
                     hold_point=bool(step_spec.get("hold_point", False)),
                     completion_state="OWNER_DECISION_REQUIRED",
                     source_reference=section.source_reference,
@@ -1335,8 +1451,9 @@ class EngineeringAuthoringService:
                             "program_section_state": section.completion_state,
                             "procedure_family": family_key,
                             "procedure_family_version": family["version"],
-                            "target_ids": [target.id for target in section_targets],
-                            "kind": "source_context_plus_required_author_inputs",
+                            "target_ids": [target.id for target in _section_targets],
+                            "target_applicability": "SECTION_OR_FAMILY_CONTEXT_NOT_ASSIGNED_TO_STEPS",
+                            "kind": "required_author_inputs_only",
                         }
                     ],
                 )
@@ -1358,15 +1475,13 @@ class EngineeringAuthoringService:
         performed_by: str,
         outcome: str,
         note: str = "",
+        evidence: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Append an execution record to a step's provenance (append-only).
+        """Append an immutable execution event for an exact approved Procedure revision.
 
-        The step's authored content is never modified by an execution record, and no
-        manual/approved record is silently overwritten: the event is stored as a labeled
-        provenance entry. ``outcome`` must be one of EXECUTED / NOT_EXECUTED / DEVIATED.
+        Events use the existing append-only AuditEvent store, not mutable step provenance.
+        Declared actor text is attribution only; this application does not authenticate users.
         """
-        from datetime import UTC, datetime
-
         allowed = {"EXECUTED", "NOT_EXECUTED", "DEVIATED"}
         outcome = str(outcome or "").strip().upper()
         if outcome not in allowed:
@@ -1375,52 +1490,133 @@ class EngineeringAuthoringService:
                 allowed=sorted(allowed),
                 got=outcome,
             )
-        if not str(performed_by or "").strip():
+        actor = str(performed_by or "").strip()
+        if not actor:
             raise ValidationError("an execution record requires a declared performer attribution")
-        self.repository.get_procedure(procedure_id)  # 404 if the procedure does not exist
+        if len(actor) > 80:
+            raise ValidationError("execution actor attribution must be at most 80 characters")
+        note_text = str(note or "").strip()
+        if outcome == "DEVIATED" and not note_text:
+            raise ValidationError("a DEVIATED execution outcome requires a reason in the note")
+        evidence_items = _validate_execution_evidence(evidence, self.session)
+
+        procedure = self.repository.get_procedure(procedure_id)
+        if not procedure.is_current or str(procedure.status) != "APPROVED":
+            raise ValidationError(
+                "execution records require the current APPROVED Procedure revision",
+                procedure_revision_id=procedure.id,
+                status=str(procedure.status),
+                is_current=bool(procedure.is_current),
+            )
+        link = self.procedure_program_link(procedure.id)
+        if link.get("link_status") == "NONE" or not link.get("program_revision_id"):
+            raise ValidationError(
+                "execution records require an exact linked current Program revision",
+                procedure_revision_id=procedure.id,
+            )
+        if link.get("link_status") != "LINKED":
+            raise ValidationError(
+                "execution is blocked until the exact linked Program revision is current; review and disposition the dependency first",
+                program_revision_id=link.get("program_revision_id"),
+                link_status=link.get("link_status"),
+            )
         step = next(
             (
                 item
-                for item in self.repository.list_procedure_steps(procedure_id)
+                for item in self.repository.list_procedure_steps(procedure.id)
                 if item.id == step_id
             ),
             None,
         )
         if step is None:
-            raise ValidationError("step does not belong to this procedure")
-        event = {
-            "event": "execution_record",
-            "step_id": step.id,
-            "step_sequence": step.sequence,
-            "performed_by": performed_by.strip(),
-            "outcome": outcome,
-            "note": str(note or "").strip(),
-            "recorded_at": datetime.now(UTC).isoformat(),
-            "content_modified": False,
-        }
-        provenance = list(step.provenance or [])
-        provenance.append(event)
-        step.provenance = provenance
+            raise ValidationError("step does not belong to this Procedure revision")
+        audit_row = AuditLog(self.session).record(
+            action="engineering.procedure_step_execution_recorded",
+            subject_type="procedure_step",
+            subject_id=step.id,
+            actor=actor,
+            detail={
+                "event": "execution_record",
+                "event_schema_version": 1,
+                "procedure_revision_id": procedure.id,
+                "procedure_code": procedure.code,
+                "procedure_revision": procedure.revision,
+                "procedure_status": str(procedure.status),
+                "program_revision_id": link["program_revision_id"],
+                "program_revision_status": link.get("program_status"),
+                "step_id": step.id,
+                "step_sequence": step.sequence,
+                "outcome": outcome,
+                "performed_by": actor,
+                "actor_identity_status": "DECLARED_ATTRIBUTION_NOT_AUTHENTICATED",
+                "authenticated_actor_id": None,
+                "note": note_text,
+                "deviation_details": note_text if outcome == "DEVIATED" else None,
+                "evidence": evidence_items,
+                "step_content_modified": False,
+            },
+        )
         self.session.flush()
-        return event
+        return {
+            **(audit_row.detail or {}),
+            "audit_event_id": audit_row.id,
+            "recorded_at": self._audit_timestamp(audit_row.at),
+        }
 
     def list_step_executions(self, procedure_id: str, step_id: str) -> list[dict[str, Any]]:
-        """Read back the append-only execution records of one step, in recorded order."""
+        """Read immutable execution events for one exact Procedure revision and step."""
+        procedure = self.repository.get_procedure(procedure_id)
         step = next(
             (
                 item
-                for item in self.repository.list_procedure_steps(procedure_id)
+                for item in self.repository.list_procedure_steps(procedure.id)
                 if item.id == step_id
             ),
             None,
         )
         if step is None:
-            raise ValidationError("step does not belong to this procedure")
-        return [
-            entry
-            for entry in (step.provenance or [])
-            if isinstance(entry, dict) and entry.get("event") == "execution_record"
+            raise ValidationError("step does not belong to this Procedure revision")
+        rows = self.session.scalars(
+            select(AuditEvent)
+            .where(
+                AuditEvent.subject_type == "procedure_step",
+                AuditEvent.subject_id == step.id,
+                AuditEvent.action == "engineering.procedure_step_execution_recorded",
+            )
+            .order_by(AuditEvent.at, AuditEvent.id)
+        )
+        events = [
+            {
+                **(row.detail or {}),
+                "audit_event_id": row.id,
+                "recorded_at": self._audit_timestamp(row.at),
+                "immutability_status": "APPEND_ONLY_AUDIT_EVENT",
+            }
+            for row in rows
+            if (row.detail or {}).get("event") == "execution_record"
+            and (row.detail or {}).get("procedure_revision_id") == procedure.id
+            and (row.detail or {}).get("step_id") == step.id
         ]
+        # Earlier builds placed execution dictionaries in mutable step provenance. Preserve
+        # visibility of those rows without misrepresenting them as immutable audit events.
+        for index, legacy in enumerate(step.provenance or []):
+            if (
+                isinstance(legacy, dict)
+                and legacy.get("event") == "execution_record"
+                and legacy.get("step_id") == step.id
+            ):
+                events.append(
+                    {
+                        **legacy,
+                        "audit_event_id": f"legacy:{procedure.id}:{step.id}:{index}",
+                        "event_schema_version": 0,
+                        "immutability_status": "LEGACY_MUTABLE_STEP_PROVENANCE",
+                    }
+                )
+        return sorted(
+            events,
+            key=lambda event: (str(event.get("recorded_at") or ""), str(event["audit_event_id"])),
+        )
 
     def link_procedure_to_program(
         self,
@@ -1518,9 +1714,33 @@ class EngineeringAuthoringService:
     def program_linked_procedures(self, program_id: str) -> dict[str, Any]:
         """List procedures linked to this exact Program revision and any stale ones."""
         program = self.repository.get_program(program_id)
+        if program.code:
+            chain_program_ids = set(
+                self.session.scalars(
+                    select(DrillingProgram.id).where(DrillingProgram.code == program.code)
+                )
+            )
+        else:
+            # Uncoded Programs have no logical identity key. Restrict the projection to the
+            # explicit supersession chain connected to the requested revision.
+            candidates = list(
+                self.session.scalars(select(DrillingProgram).where(DrillingProgram.code.is_(None)))
+            )
+            chain_program_ids = {program.id}
+            changed = True
+            while changed:
+                changed = False
+                for candidate in candidates:
+                    if candidate.id in chain_program_ids:
+                        continue
+                    if candidate.supersedes_id in chain_program_ids:
+                        chain_program_ids.add(candidate.id)
+                        changed = True
         rows = list(
             self.session.scalars(
-                select(ProcedureRecord).where(ProcedureRecord.program_revision_id.isnot(None))
+                select(ProcedureRecord).where(
+                    ProcedureRecord.program_revision_id.in_(chain_program_ids)
+                )
             )
         )
         linked, stale = [], []
