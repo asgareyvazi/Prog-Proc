@@ -36,6 +36,7 @@ instead of a second copy of it.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -57,6 +58,7 @@ from ..database.models import (
     SurveyRun,
     SurveyStation,
     Well,
+    WellSection,
 )
 from ..operations.repository import OperationsRepository
 from .repository import EngineeringRepository
@@ -500,6 +502,185 @@ class EngineeringService:
                 triggered_by="engineering.trajectory",
                 supersedes_id=supersedes_id or None,
                 created_by=created_by,
+            )
+            return row, created
+
+    def record_mud_bingham_rheology(
+        self,
+        *,
+        well_id: str,
+        theta_600: float,
+        theta_300: float,
+        source_reference_600: str,
+        source_reference_300: str,
+        section_id: str = "",
+        sample_id: str = "",
+        viscometer_model: str = "",
+        temperature_value: float | None = None,
+        temperature_unit: str = "",
+        locator_600: Mapping[str, Any] | None = None,
+        locator_300: Mapping[str, Any] | None = None,
+        created_by: str = "operator",
+        supersedes_id: str = "",
+        session: Session | None = None,
+    ) -> tuple[Calculation, bool]:
+        """Calculate and persist one source-cited, actual Bingham PV/YP result.
+
+        This is an executable two-point rheology method, deliberately recorded as
+        ``NOT_QUALIFIED``. It does not infer source readings or claim to validate model fit.
+        """
+        from .mud_rheology import bingham_from_600_300
+
+        well_key = str(well_id or "").strip()
+        reference_600 = str(source_reference_600 or "").strip()
+        reference_300 = str(source_reference_300 or "").strip()
+        if not well_key:
+            raise ValidationError("mud rheology calculation requires a well id")
+        if not reference_600 or not reference_300:
+            raise ValidationError(
+                "both viscometer readings require source references",
+                required=["source_reference_600", "source_reference_300"],
+            )
+        if len(reference_600) > 300 or len(reference_300) > 300:
+            raise ValidationError("mud rheology source references must be at most 300 characters")
+        model_name = str(viscometer_model or "").strip()
+        if not model_name:
+            raise ValidationError("declare the viscometer model or source description")
+        if len(model_name) > 120:
+            raise ValidationError("viscometer model description must be at most 120 characters")
+        section_key = str(section_id or "").strip()
+        temperature_snapshot: dict[str, Any] | None = None
+        if temperature_value is not None or temperature_unit:
+            if temperature_value is None or str(temperature_unit).strip() not in {"degC", "degF"}:
+                raise ValidationError(
+                    "measurement temperature requires a numeric value and explicit degC or degF unit"
+                )
+            try:
+                temperature_number = float(temperature_value)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValidationError("measurement temperature must be finite") from exc
+            if not math.isfinite(temperature_number):
+                raise ValidationError("measurement temperature must be finite")
+            temperature_snapshot = {
+                "value": temperature_number,
+                "unit": str(temperature_unit).strip(),
+                "used_in_calculation": False,
+            }
+        result = bingham_from_600_300(theta_600, theta_300)
+
+        def locator_snapshot(value: Mapping[str, Any] | None, label: str) -> dict[str, Any] | None:
+            if value is None:
+                return None
+            if not isinstance(value, Mapping) or not value:
+                raise ValidationError(f"{label} source locator must be a non-empty JSON object")
+            try:
+                encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+                return json.loads(encoded)
+            except (TypeError, ValueError) as exc:
+                raise ValidationError(
+                    f"{label} source locator must contain finite JSON values"
+                ) from exc
+
+        locator_600_snapshot = locator_snapshot(locator_600, "600 rpm")
+        locator_300_snapshot = locator_snapshot(locator_300, "300 rpm")
+        provenance = [
+            {
+                "kind": "mud_viscometer_measurement",
+                "rpm": 600,
+                "source_reference": reference_600,
+                "locator": locator_600_snapshot,
+                "source_verified": False,
+            },
+            {
+                "kind": "mud_viscometer_measurement",
+                "rpm": 300,
+                "source_reference": reference_300,
+                "locator": locator_300_snapshot,
+                "source_verified": False,
+            },
+        ]
+        with self._session(session) as active:
+            if active.get(Well, well_key) is None:
+                raise ValidationError("no such well for mud rheology calculation", well_id=well_key)
+            if section_key:
+                section = active.get(WellSection, section_key)
+                if section is None or str(section.well_id) != well_key:
+                    raise ValidationError(
+                        "the selected hole section does not belong to the selected well",
+                        well_id=well_key,
+                        section_id=section_key,
+                    )
+            input_snapshot = {
+                "theta_600_rpm": {
+                    "value": result.theta_600,
+                    "unit": "lb/100ft2 dial unit",
+                    "dimension": "RHEOLOGY_DIAL_STRESS",
+                    "source_kind": "manual_measurement",
+                    "provenance": provenance[0],
+                },
+                "theta_300_rpm": {
+                    "value": result.theta_300,
+                    "unit": "lb/100ft2 dial unit",
+                    "dimension": "RHEOLOGY_DIAL_STRESS",
+                    "source_kind": "manual_measurement",
+                    "provenance": provenance[1],
+                },
+            }
+            row, created = EngineeringRepository(active).record_calculation(
+                method_id=result.method_id,
+                method_version=result.method_version,
+                calculation_type="mud_rheology_bingham",
+                record_state=RecordState.ACTUAL,
+                well_id=well_key,
+                section_id=section_key,
+                inputs={
+                    **input_snapshot,
+                    "viscometer_model": {
+                        "value": model_name,
+                        "unit": "declared description",
+                        "source_kind": "user_declaration",
+                    },
+                    "sample_id": {
+                        "value": str(sample_id or "").strip() or None,
+                        "unit": "identifier",
+                        "source_kind": "user_declaration",
+                    },
+                    "measurement_temperature": temperature_snapshot,
+                },
+                outputs={
+                    "plastic_viscosity": {
+                        "value": result.plastic_viscosity_cp,
+                        "unit": "cP",
+                        "basis": "theta_600_rpm - theta_300_rpm",
+                    },
+                    "yield_point": {
+                        "value": result.yield_point_lb_per_100ft2,
+                        "unit": "lb/100ft2",
+                        "basis": "theta_300_rpm - plastic_viscosity",
+                    },
+                    "model": result.model,
+                },
+                assumptions=list(result.assumptions),
+                validation={
+                    "input_validation": "PASS",
+                    "method_id": result.method_id,
+                    "method_version": result.method_version,
+                    "qualification_status": result.qualification_status,
+                    "reference_basis": "Conventional 600/300 rpm Bingham PV/YP arithmetic; no controlled standard revision is registered or verified in this product.",
+                    "warnings": list(result.warnings),
+                    "model_fit_assessed": False,
+                    "source_measurements_independently_verified": False,
+                },
+                provenance=provenance,
+                origin=KnowledgeOrigin.MANUAL.value,
+                status=CalculationStatus.COMPUTED,
+                triggered_by="engineering.mud_rheology",
+                supersedes_id=supersedes_id or None,
+                created_by=created_by,
+                attributes={
+                    "engineering_scope": "mud_rheology_two_point_calculation_only",
+                    "field_use_qualified": False,
+                },
             )
             return row, created
 
