@@ -1,8 +1,8 @@
 # Product capability inventory
 
-## Current authoritative state — mission baseline `d11b12510017274adf0cf5488ccfff3bf075211b`
+## Current authoritative state — engineering buildout baseline `dff0365af2e606a1dc0d08c75f1d86bb6f0aed96`; current exact-SHA evidence in the mission report
 
-This is the current whole-product inventory. Older status statements below are preserved as dated evidence only, not current claims. Authorized branch: `arena/5957b76d-prog-proc`; protected `main`: `85122e1a98087db4495b820a9a0ffae9009b7819`. Mission changes are described in the capability rows; exact-SHA Linux/Windows CI results, if completed, belong in the mission report and qualify only their tested SHA. Historical baseline runs are not qualification of mission changes. Qt-enabled CI validates only the tested UI/workbench suite; a local skip caused by missing Qt libraries is not a UI pass, and neither is physical desktop acceptance.
+This is the current whole-product inventory for the active branch. Older status statements below are preserved as dated evidence only, not current claims. Authorized branch: `arena/5957b76d-prog-proc`; protected `main`: `85122e1a98087db4495b820a9a0ffae9009b7819`. This buildout advances the migration head to `0033`; exact-SHA Linux/Windows CI outcomes and tested SHA belong in the Persian mission report. Historical baseline runs are not qualification of mission changes. Qt-enabled CI validates only the tested UI/workbench suite; a local skip caused by missing Qt libraries is not a UI pass, and neither is physical desktop acceptance.
 
 ### Current capability states
 

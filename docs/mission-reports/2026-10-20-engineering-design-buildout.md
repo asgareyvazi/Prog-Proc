@@ -36,7 +36,7 @@
 - Unit و integration تست‌های مستقل rheology/hydraulics و persisted exact-link workflows: PASS.
 - Full repository test suite: **PASS** — 3,165 collected, 3,086 passed, 79 skipped, 0 failed/errors, 0 xfailed/xpassed (runtime reported 2,202.5 s). این skipها به‌خودی‌خود قبولی نیستند؛ UI جدید به‌طور مشخص به‌علت نبود `libGL.so.1` skip شد.
 - Qt واقعی روی این میزبان: **SKIPPED, نه PASS**؛ `PySide6.QtWidgets` به‌علت نبود `libGL.so.1` قابل load نیست. CI Qt-enabled روی همان SHA نهایی باید بررسی شود؛ physical desktop acceptance جداگانه باقی می‌ماند.
-- Linux/Windows CI exact-final-SHA، remote HEAD و commit SHA: **در انتظار push و workflow completion؛ این سند پس از نتیجه به‌روزرسانی می‌شود**.
+- CI روی commit نخست `2022216682a0d2dad1ffba4dd4468cb1377dff2b` را در حال تکمیل بررسی کرد و دو regression قطعی یافت: تست UI به فیلد ناموجود `HydraulicCase.total_system_pressure_pa` اشاره می‌کرد (نتیجه در `outputs` ذخیره می‌شود) و Windows run-card هنوز migration head `0032` را hard-code کرده بود. هر دو اصلاح شده‌اند؛ این SHA **قبولی نهایی نیست**. نتیجهٔ Linux/Windows exact-final-SHA باید پس از commit اصلاحیه ثبت شود.
 
 ## حفاظت شاخه و workspace
 

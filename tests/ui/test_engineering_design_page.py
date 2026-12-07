@@ -98,7 +98,7 @@ def test_engineering_page_runs_persisted_workflows_and_reopens_history(qt_app, w
     cases = service.list_hydraulic_cases(well_id=well_id, section_id=section_id)
     assert len(cases) == 1
     assert cases[0].mud_program_revision_id == program.id
-    assert cases[0].total_system_pressure_pa is None
+    assert cases[0].outputs["total_system_pressure_pa"] is None
     assert cases[0].execution_status == "EXECUTED"
     assert cases[0].qualification_status == "NOT_QUALIFIED"
 
