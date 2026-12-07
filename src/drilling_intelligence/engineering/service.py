@@ -520,7 +520,7 @@ class EngineeringService:
         temperature_unit: str = "",
         locator_600: Mapping[str, Any] | None = None,
         locator_300: Mapping[str, Any] | None = None,
-        created_by: str = "operator",
+        created_by: str,
         supersedes_id: str = "",
         session: Session | None = None,
     ) -> tuple[Calculation, bool]:
@@ -531,6 +531,11 @@ class EngineeringService:
         """
         from .mud_rheology import bingham_from_600_300
 
+        actor = str(created_by or "").strip()
+        if not actor:
+            raise ValidationError(
+                "mud rheology calculation requires declared recorder attribution; this is not authentication"
+            )
         well_key = str(well_id or "").strip()
         reference_600 = str(source_reference_600 or "").strip()
         reference_300 = str(source_reference_300 or "").strip()
@@ -662,24 +667,31 @@ class EngineeringService:
                 },
                 assumptions=list(result.assumptions),
                 validation={
-                    "input_validation": "PASS",
+                    "execution_status": "EXECUTED",
+                    "input_validation_status": "PASS",
+                    "qualification_status": result.qualification_status,
+                    "approval_status": "NOT_REQUESTED",
+                    "field_use_authorization": "NOT_AUTHORIZED",
                     "method_id": result.method_id,
                     "method_version": result.method_version,
-                    "qualification_status": result.qualification_status,
                     "reference_basis": "Conventional 600/300 rpm Bingham PV/YP arithmetic; no controlled standard revision is registered or verified in this product.",
                     "warnings": list(result.warnings),
                     "model_fit_assessed": False,
                     "source_measurements_independently_verified": False,
                 },
                 provenance=provenance,
-                origin=KnowledgeOrigin.MANUAL.value,
+                origin=KnowledgeOrigin.DERIVED.value,
                 status=CalculationStatus.COMPUTED,
                 triggered_by="engineering.mud_rheology",
                 supersedes_id=supersedes_id or None,
-                created_by=created_by,
+                created_by=actor,
                 attributes={
                     "engineering_scope": "mud_rheology_two_point_calculation_only",
-                    "field_use_qualified": False,
+                    "execution_status": "EXECUTED",
+                    "input_validation_status": "PASS",
+                    "qualification_status": result.qualification_status,
+                    "approval_status": "NOT_REQUESTED",
+                    "field_use_authorization": "NOT_AUTHORIZED",
                 },
             )
             return row, created

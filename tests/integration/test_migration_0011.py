@@ -62,6 +62,12 @@ LATER_MIGRATION_TABLES = (  # includes 0032
     "hse_incident",  # 0018
     "ddr_disposition",  # 0030
     "npt_lifecycle_event",  # 0032
+    "mud_program_revision",  # 0033
+    "mud_program_property",  # 0033
+    "mud_rheology_test",  # 0033
+    "mud_rheology_reading",  # 0033
+    "hydraulic_case",  # 0033
+    "hydraulic_case_segment",  # 0033
 )
 
 
@@ -402,8 +408,7 @@ def test_offline_sql_for_this_migration_is_renderable(tmp_path) -> None:
     env = {
         **os.environ,
         "PYTHONPATH": str(ROOT / "src"),
-        "DRILLING_INTEL_HOME": str(tmp_path),
-        "DRILLING_INTEL_DATABASE_SQLITE_FILENAME": "offline.db",
+        "DRILLINTEL_DATABASE__URL": f"sqlite:///{tmp_path / 'offline.db'}",
     }
     completed = subprocess.run(
         [

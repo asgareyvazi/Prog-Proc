@@ -251,6 +251,8 @@ def run_migrations_offline() -> None:
                 url=url,
                 starting_rev=real_version,
                 target_metadata=target_metadata,
+                as_sql=True,
+                output_buffer=sys.stdout,
                 literal_binds=True,
                 dialect_opts={"paramstyle": "named"},
                 compare_type=True,

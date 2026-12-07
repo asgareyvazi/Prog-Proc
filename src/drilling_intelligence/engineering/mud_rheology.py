@@ -28,7 +28,11 @@ class BinghamRheologyResult:
     model: str
     assumptions: tuple[str, ...]
     warnings: tuple[str, ...]
+    execution_status: str = "EXECUTED"
+    input_validation_status: str = "PASS"
     qualification_status: str = "NOT_QUALIFIED"
+    approval_status: str = "NOT_REQUESTED"
+    field_use_authorization: str = "NOT_AUTHORIZED"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

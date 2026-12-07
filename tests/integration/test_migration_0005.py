@@ -91,6 +91,12 @@ LATER_MIGRATION_TABLES = (  # includes 0032  # 0007, 0010, 0011, 0014, 0015, 002
     "ddr_activity",
     "ddr_disposition",  # 0030
     "npt_lifecycle_event",  # 0032
+    "mud_program_revision",  # 0033
+    "mud_program_property",  # 0033
+    "mud_rheology_test",  # 0033
+    "mud_rheology_reading",  # 0033
+    "hydraulic_case",  # 0033
+    "hydraulic_case_segment",  # 0033
     "program_section",
     "procedure_step",
     "problem_definition",

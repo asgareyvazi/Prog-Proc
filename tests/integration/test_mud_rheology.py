@@ -102,6 +102,7 @@ def test_mud_rheology_requires_two_sources_and_matching_well_section(workspace) 
             source_reference_600="",
             source_reference_300="",
             viscometer_model="synthetic",
+            created_by="declared-test-recorder",
             session=active,
         )
 
@@ -117,5 +118,6 @@ def test_mud_rheology_requires_two_sources_and_matching_well_section(workspace) 
             source_reference_600="SRC-600",
             source_reference_300="SRC-300",
             viscometer_model="synthetic",
+            created_by="declared-test-recorder",
             session=active,
         )

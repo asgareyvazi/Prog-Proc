@@ -115,7 +115,9 @@ class MudEngineeringPage(QWidget):
         form.addRow("300 rpm locator (JSON)", self.locator300_input)
         form.addRow("Measurement temperature (not used in formula)", temp_row)
         self.actor_input = QLineEdit()
-        self.actor_input.setPlaceholderText("declared recorder attribution; not authentication")
+        self.actor_input.setPlaceholderText(
+            "required declared recorder attribution; not authentication"
+        )
         form.addRow("Recorded by", self.actor_input)
         actions = QHBoxLayout()
         self.calculate_button = QPushButton("Calculate and save PV / YP")
@@ -239,6 +241,12 @@ class MudEngineeringPage(QWidget):
         if not well_id:
             self.status_label.setText("Select a registered well first.")
             return
+        actor = self.actor_input.text().strip()
+        if not actor:
+            self.status_label.setText(
+                "Enter the declared recorder attribution; the application does not authenticate this value."
+            )
+            return
         try:
             theta600 = float(self.theta600_input.text().strip())
             theta300 = float(self.theta300_input.text().strip())
@@ -262,7 +270,7 @@ class MudEngineeringPage(QWidget):
                     temperature_unit=self.temperature_unit.currentText()
                     if temperature is not None
                     else "",
-                    created_by=self.actor_input.text().strip() or "mud-ui-declared-actor",
+                    created_by=actor,
                     session=session,
                 )
             qualification = (row.validation or {}).get("qualification_status", "UNKNOWN")

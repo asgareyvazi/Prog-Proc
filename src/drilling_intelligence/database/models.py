@@ -2992,6 +2992,303 @@ class Recommendation(Base, TimestampMixin):
     attributes: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=dict)
 
 
+class MudProgramRevision(Base, TimestampMixin):
+    """A versioned, section-scoped Mud Program design, distinct from actual MudReports."""
+
+    __tablename__ = "mud_program_revision"
+    __table_args__ = (
+        UniqueConstraint("series_id", "revision", name="uq_mud_program_series_revision"),
+        Index(
+            "uq_mud_program_one_current",
+            "series_id",
+            unique=True,
+            sqlite_where=text("is_current = 1"),
+            postgresql_where=text("is_current"),
+        ),
+        Index(
+            "uq_mud_program_one_child",
+            "supersedes_id",
+            unique=True,
+            sqlite_where=text("supersedes_id IS NOT NULL"),
+            postgresql_where=text("supersedes_id IS NOT NULL"),
+        ),
+        Index("ix_mud_program_scope", "well_id", "section_id", "is_current"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    series_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    supersedes_id: Mapped[str | None] = mapped_column(
+        ForeignKey("mud_program_revision.id", ondelete="SET NULL")
+    )
+    well_id: Mapped[str] = mapped_column(ForeignKey("well.id", ondelete="CASCADE"), nullable=False)
+    section_id: Mapped[str] = mapped_column(
+        ForeignKey("well_section.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    mud_system: Mapped[str] = mapped_column(String(32), nullable=False)
+    planned_md_top_m: Mapped[float | None] = mapped_column(Float)
+    planned_md_bottom_m: Mapped[float | None] = mapped_column(Float)
+    planned_start_text: Mapped[str | None] = mapped_column(String(80))
+    planned_end_text: Mapped[str | None] = mapped_column(String(80))
+    design_basis: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source_reference: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("document.id", ondelete="SET NULL"))
+    document_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("document_version.id", ondelete="SET NULL")
+    )
+    source_sha256: Mapped[str | None] = mapped_column(String(64))
+    source_locator: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    source_excerpt: Mapped[str | None] = mapped_column(Text)
+    source_state: Mapped[str] = mapped_column(
+        String(40), default="UNVERIFIED_DECLARATION", nullable=False
+    )
+    drilling_program_id: Mapped[str | None] = mapped_column(
+        ForeignKey("drilling_program.id", ondelete="SET NULL")
+    )
+    drilling_program_section_id: Mapped[str | None] = mapped_column(
+        ForeignKey("program_section.id", ondelete="SET NULL")
+    )
+    review_status: Mapped[str] = mapped_column(String(32), default="DRAFT", nullable=False)
+    created_by: Mapped[str] = mapped_column(String(200), nullable=False)
+    reviewed_by: Mapped[str | None] = mapped_column(String(200))
+    approved_by: Mapped[str | None] = mapped_column(String(200))
+    review_note: Mapped[str | None] = mapped_column(Text)
+    assumptions: Mapped[list[str] | None] = mapped_column(JSON, default=list)
+    provenance: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, default=list)
+
+
+class MudProgramProperty(Base, TimestampMixin):
+    """One explicitly sourced target/range in one exact Mud Program revision."""
+
+    __tablename__ = "mud_program_property"
+    __table_args__ = (
+        UniqueConstraint("program_revision_id", "property_key", name="uq_mud_program_property_key"),
+        Index("ix_mud_program_property_revision", "program_revision_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    program_revision_id: Mapped[str] = mapped_column(
+        ForeignKey("mud_program_revision.id", ondelete="CASCADE"), nullable=False
+    )
+    property_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    minimum_value: Mapped[float | None] = mapped_column(Float)
+    target_value: Mapped[float | None] = mapped_column(Float)
+    maximum_value: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_reference: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("document.id", ondelete="SET NULL"))
+    document_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("document_version.id", ondelete="SET NULL")
+    )
+    source_sha256: Mapped[str | None] = mapped_column(String(64))
+    source_locator: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    source_excerpt: Mapped[str | None] = mapped_column(Text)
+    source_state: Mapped[str] = mapped_column(
+        String(40), default="UNVERIFIED_DECLARATION", nullable=False
+    )
+    review_status: Mapped[str] = mapped_column(String(32), default="UNREVIEWED", nullable=False)
+    reviewed_by: Mapped[str | None] = mapped_column(String(200))
+
+
+class MudRheologyTest(Base, TimestampMixin):
+    """Immutable sample/test context for raw viscometer readings and derived model fits."""
+
+    __tablename__ = "mud_rheology_test"
+    __table_args__ = (
+        Index("ix_mud_rheology_scope", "well_id", "section_id", "measured_at"),
+        Index(
+            "uq_mud_rheology_one_correction",
+            "supersedes_id",
+            unique=True,
+            sqlite_where=text("supersedes_id IS NOT NULL"),
+            postgresql_where=text("supersedes_id IS NOT NULL"),
+        ),
+        Index("ix_mud_rheology_program", "mud_program_revision_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    well_id: Mapped[str] = mapped_column(ForeignKey("well.id", ondelete="CASCADE"), nullable=False)
+    section_id: Mapped[str] = mapped_column(
+        ForeignKey("well_section.id", ondelete="CASCADE"), nullable=False
+    )
+    mud_program_revision_id: Mapped[str | None] = mapped_column(
+        ForeignKey("mud_program_revision.id", ondelete="SET NULL")
+    )
+    sample_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    sample_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    measured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    measured_md_m: Mapped[float | None] = mapped_column(Float)
+    instrument_model: Mapped[str] = mapped_column(String(200), nullable=False)
+    instrument_geometry: Mapped[str] = mapped_column(String(32), nullable=False)
+    conversion_basis: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    calibration_reference: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    temperature_value: Mapped[float | None] = mapped_column(Float)
+    temperature_unit: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    source_reference: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("document.id", ondelete="SET NULL"))
+    document_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("document_version.id", ondelete="SET NULL")
+    )
+    source_sha256: Mapped[str | None] = mapped_column(String(64))
+    source_locator: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    source_excerpt: Mapped[str | None] = mapped_column(Text)
+    source_state: Mapped[str] = mapped_column(
+        String(40), default="UNVERIFIED_DECLARATION", nullable=False
+    )
+    review_status: Mapped[str] = mapped_column(String(32), default="UNREVIEWED", nullable=False)
+    reviewed_by: Mapped[str | None] = mapped_column(String(200))
+    created_by: Mapped[str] = mapped_column(String(200), nullable=False)
+    supersedes_id: Mapped[str | None] = mapped_column(
+        ForeignKey("mud_rheology_test.id", ondelete="SET NULL")
+    )
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    provenance: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, default=list)
+    attributes: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=dict)
+
+
+class MudRheologyReading(Base):
+    """Raw RPM/dial pair. Rows are immutable; correction creates a new test revision."""
+
+    __tablename__ = "mud_rheology_reading"
+    __table_args__ = (
+        UniqueConstraint("test_id", "rpm", name="uq_mud_rheology_reading_rpm"),
+        Index("ix_mud_rheology_reading_test", "test_id", "rpm"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    test_id: Mapped[str] = mapped_column(
+        ForeignKey("mud_rheology_test.id", ondelete="CASCADE"), nullable=False
+    )
+    rpm: Mapped[int] = mapped_column(Integer, nullable=False)
+    dial_reading: Mapped[float] = mapped_column(Float, nullable=False)
+    raw_text: Mapped[str | None] = mapped_column(String(120))
+    unit: Mapped[str] = mapped_column(String(32), default="dial unit", nullable=False)
+
+
+class HydraulicCase(Base, TimestampMixin):
+    """One revisioned, reproducible hydraulic design case; inputs are not generic calc JSON."""
+
+    __tablename__ = "hydraulic_case"
+    __table_args__ = (
+        UniqueConstraint("series_id", "revision", name="uq_hydraulic_case_series_revision"),
+        Index(
+            "uq_hydraulic_case_one_current",
+            "series_id",
+            unique=True,
+            sqlite_where=text("is_current = 1"),
+            postgresql_where=text("is_current"),
+        ),
+        Index(
+            "uq_hydraulic_case_one_child",
+            "supersedes_id",
+            unique=True,
+            sqlite_where=text("supersedes_id IS NOT NULL"),
+            postgresql_where=text("supersedes_id IS NOT NULL"),
+        ),
+        Index("ix_hydraulic_case_scope", "well_id", "section_id", "is_current"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    series_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    supersedes_id: Mapped[str | None] = mapped_column(
+        ForeignKey("hydraulic_case.id", ondelete="SET NULL")
+    )
+    well_id: Mapped[str] = mapped_column(ForeignKey("well.id", ondelete="CASCADE"), nullable=False)
+    section_id: Mapped[str] = mapped_column(
+        ForeignKey("well_section.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    mud_program_revision_id: Mapped[str] = mapped_column(
+        ForeignKey("mud_program_revision.id", ondelete="RESTRICT"), nullable=False
+    )
+    rheology_test_id: Mapped[str | None] = mapped_column(
+        ForeignKey("mud_rheology_test.id", ondelete="SET NULL")
+    )
+    rheology_calculation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("calculation.id", ondelete="SET NULL")
+    )
+    calculation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("calculation.id", ondelete="SET NULL")
+    )
+    bha_report_id: Mapped[str | None] = mapped_column(
+        ForeignKey("bha_report.id", ondelete="SET NULL")
+    )
+    bit_record_id: Mapped[str | None] = mapped_column(
+        ForeignKey("bit_record.id", ondelete="SET NULL")
+    )
+    flow_rate_m3_s: Mapped[float] = mapped_column(Float, nullable=False)
+    mud_density_kg_m3: Mapped[float] = mapped_column(Float, nullable=False)
+    rheology_model: Mapped[str] = mapped_column(String(32), nullable=False)
+    dynamic_viscosity_pa_s: Mapped[float | None] = mapped_column(Float)
+    plastic_viscosity_pa_s: Mapped[float | None] = mapped_column(Float)
+    yield_stress_pa: Mapped[float | None] = mapped_column(Float)
+    consistency_pa_s_n: Mapped[float | None] = mapped_column(Float)
+    flow_behavior_index: Mapped[float | None] = mapped_column(Float)
+    temperature_value: Mapped[float | None] = mapped_column(Float)
+    temperature_unit: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    bit_nozzles_mm: Mapped[list[float] | None] = mapped_column(JSON)
+    nozzle_discharge_coefficient: Mapped[float | None] = mapped_column(Float)
+    tvd_bottom_m: Mapped[float] = mapped_column(Float, nullable=False)
+    pump_max_pressure_pa: Mapped[float | None] = mapped_column(Float)
+    pump_max_flow_m3_s: Mapped[float | None] = mapped_column(Float)
+    surface_pressure_loss_pa: Mapped[float | None] = mapped_column(Float)
+    source_reference: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    source_state: Mapped[str] = mapped_column(
+        String(40), default="UNVERIFIED_DECLARATION", nullable=False
+    )
+    review_status: Mapped[str] = mapped_column(String(32), default="DRAFT", nullable=False)
+    created_by: Mapped[str] = mapped_column(String(200), nullable=False)
+    reviewed_by: Mapped[str | None] = mapped_column(String(200))
+    assumptions: Mapped[list[str] | None] = mapped_column(JSON, default=list)
+    warnings: Mapped[list[str] | None] = mapped_column(JSON, default=list)
+    outputs: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    execution_status: Mapped[str] = mapped_column(String(32), default="NOT_RUN", nullable=False)
+    qualification_status: Mapped[str] = mapped_column(
+        String(32), default="NOT_QUALIFIED", nullable=False
+    )
+    attributes: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=dict)
+
+
+class HydraulicCaseSegment(Base):
+    """Exact geometry snapshot and calculated pressure contribution for a case path segment."""
+
+    __tablename__ = "hydraulic_case_segment"
+    __table_args__ = (
+        UniqueConstraint("hydraulic_case_id", "sequence", name="uq_hydraulic_segment_sequence"),
+        Index("ix_hydraulic_segment_case", "hydraulic_case_id", "sequence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    hydraulic_case_id: Mapped[str] = mapped_column(
+        ForeignKey("hydraulic_case.id", ondelete="CASCADE"), nullable=False
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    segment_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    bha_component_id: Mapped[str | None] = mapped_column(
+        ForeignKey("bha_component.id", ondelete="SET NULL")
+    )
+    length_m: Mapped[float] = mapped_column(Float, nullable=False)
+    md_top_m: Mapped[float | None] = mapped_column(Float)
+    md_bottom_m: Mapped[float | None] = mapped_column(Float)
+    tvd_bottom_m: Mapped[float | None] = mapped_column(Float)
+    pipe_internal_diameter_m: Mapped[float | None] = mapped_column(Float)
+    annulus_inner_diameter_m: Mapped[float | None] = mapped_column(Float)
+    annulus_outer_diameter_m: Mapped[float | None] = mapped_column(Float)
+    source_reference: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    source_sha256: Mapped[str | None] = mapped_column(String(64))
+    flow_area_m2: Mapped[float | None] = mapped_column(Float)
+    average_velocity_m_s: Mapped[float | None] = mapped_column(Float)
+    reynolds_number: Mapped[float | None] = mapped_column(Float)
+    flow_regime: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    friction_pressure_drop_pa: Mapped[float | None] = mapped_column(Float)
+    method_id: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+
+
 __all__ = [
     "AuditEvent",
     "Base",
@@ -3008,13 +3305,19 @@ __all__ = [
     "ExtractionCache",
     "Field",
     "FieldPattern",
+    "HydraulicCase",
+    "HydraulicCaseSegment",
     "IngestionRun",
     "KnowledgeConflict",
     "KnowledgeItem",
     "KnowledgeRelation",
     "LessonLearned",
     "MudMeasurement",
+    "MudProgramProperty",
+    "MudProgramRevision",
     "MudReport",
+    "MudRheologyReading",
+    "MudRheologyTest",
     "NptRecord",
     "ProblemOccurrence",
     "ProcedureRecord",

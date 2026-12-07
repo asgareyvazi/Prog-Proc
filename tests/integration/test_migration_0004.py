@@ -599,6 +599,13 @@ def test_the_downgrade_removes_the_domain_and_keeps_the_workspace(tmp_path) -> N
                 "ddr_disposition",
                 # 0032: attributed NPT lifecycle transitions.
                 "npt_lifecycle_event",
+                # 0033: Mud Program, rheology and saved hydraulics workspaces.
+                "mud_program_revision",
+                "mud_program_property",
+                "mud_rheology_test",
+                "mud_rheology_reading",
+                "hydraulic_case",
+                "hydraulic_case_segment",
             )
         ), diff
 

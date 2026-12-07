@@ -130,7 +130,7 @@ def test_code_key_is_authoritative_and_partial_unique_exists(tmp_path: Path):
         eng = ws.database.engine
         insp = inspect(eng)
         cols = {c["name"] for c in insp.get_columns("lesson_learned")}
-        assert "code_key" in cols, "code_key column must exist at head 0032"
+        assert "code_key" in cols, "code_key column must exist at current head"
         # Check index in sqlite_master has correct predicate
         with eng.connect() as conn:
             row = conn.execute(
@@ -855,9 +855,9 @@ def test_wheel_bootstrap_and_doctor_truthfulness(tmp_path: Path):
     from drilling_intelligence.cli.app import main as cli_main
     from drilling_intelligence.database.migrations import METADATA_REVISION
 
-    assert METADATA_REVISION == "0032", f"METADATA_REVISION must be 0032, got {METADATA_REVISION}"
+    assert METADATA_REVISION == "0033", f"METADATA_REVISION must be 0033, got {METADATA_REVISION}"
 
-    # Workspace create must bootstrap via metadata and stamp 0032
+    # Workspace create must bootstrap via metadata and stamp the current head.
     ws_root = tmp_path / "ws-bootstrap"
     assert cli_main(["workspace", "create", str(ws_root)]) == 0
     # DB is lazily created on first open/doctor, not on create alone
@@ -876,8 +876,8 @@ def test_wheel_bootstrap_and_doctor_truthfulness(tmp_path: Path):
     conn = sqlite3.connect(db_path)
     try:
         ver = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-        assert ver[0] == "0032" == METADATA_REVISION, (
-            f"wheel bootstrap must stamp 0032, got {ver[0]}"
+        assert ver[0] == "0033" == METADATA_REVISION, (
+            f"wheel bootstrap must stamp 0033, got {ver[0]}"
         )
     finally:
         conn.close()
@@ -895,7 +895,7 @@ def test_wheel_bootstrap_and_doctor_truthfulness(tmp_path: Path):
     assert "head" in payload["schema"], (
         "doctor JSON must always report schema.head (no fail-open branch)"
     )
-    assert payload["schema"]["current"] == "0032" == METADATA_REVISION
-    assert payload["schema"]["head"] == "0032" == METADATA_REVISION
+    assert payload["schema"]["current"] == "0033" == METADATA_REVISION
+    assert payload["schema"]["head"] == "0033" == METADATA_REVISION
     assert payload["schema"]["up_to_date"] is True
     assert payload["findings"] == []

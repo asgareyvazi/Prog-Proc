@@ -217,5 +217,5 @@ def test_0029_repeated_upgrade_is_idempotent(tmp_path) -> None:
     eng = _open(tmp_path, "idem.db")
     upgrade(eng, "head")
     upgrade(eng, "head")  # repeated upgrade must be a no-op
-    assert current_revision(eng) == "0032"
+    assert current_revision(eng) == "0033"
     eng.dispose()

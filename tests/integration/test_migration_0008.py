@@ -200,6 +200,12 @@ def test_the_upgrade_adds_the_columns_and_leaves_every_existing_value_alone(tmp_
                     # 0030: append-only DDR candidate dispositions.
                     "ddr_disposition",
                     "npt_lifecycle_event",
+                    "mud_program_revision",
+                    "mud_program_property",
+                    "mud_rheology_test",
+                    "mud_rheology_reading",
+                    "hydraulic_case",
+                    "hydraulic_case_segment",
                 )
             ),
             "extra_tables": [],

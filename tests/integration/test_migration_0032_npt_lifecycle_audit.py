@@ -157,7 +157,7 @@ def test_0032_downgrade_keeps_current_state_but_drops_transition_history(workspa
         )
 
     up = upgrade(engine, "head")
-    assert up.current == "0032" and current_revision(engine) == "0032"
+    assert up.current == "0033" and current_revision(engine) == "0033"
     with workspace.database.session() as session:
         row = session.get(NptRecord, record_id)
         assert row is not None and row.lifecycle_status == "OPEN"

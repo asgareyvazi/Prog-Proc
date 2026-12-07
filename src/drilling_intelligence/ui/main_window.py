@@ -113,6 +113,7 @@ _NAVIGATION = (
     "Survey Import",
     "Trajectory",
     "Mud Engineering",
+    "Mud Program & Hydraulics",
     "Daily DDR",
     "Operations & NPT",
     "Engineering Modules",
@@ -366,6 +367,7 @@ class MainWindow(QMainWindow):
         self._build_survey_import_page()
         self._build_trajectory_page()
         self._build_mud_engineering_page()
+        self._build_engineering_design_page()
         self._build_ddr_page()
         self._build_operations_page()
         self._build_engineering_modules_page()
@@ -838,6 +840,12 @@ class MainWindow(QMainWindow):
 
         self.mud_engineering_page = MudEngineeringPage(self._current_workspace)
         self.pages.addWidget(self.mud_engineering_page)
+
+    def _build_engineering_design_page(self) -> None:
+        from .engineering_design_page import EngineeringDesignPage
+
+        self.engineering_design_page = EngineeringDesignPage(self._current_workspace)
+        self.pages.addWidget(self.engineering_design_page)
 
     def _build_ddr_page(self) -> None:
         """Manual daily-report authoring linked to candidate operational activities."""
@@ -4154,6 +4162,8 @@ class MainWindow(QMainWindow):
                 self.trajectory_page.refresh()
             if _NAVIGATION[index] == "Mud Engineering":
                 self.mud_engineering_page.refresh()
+            if _NAVIGATION[index] == "Mud Program & Hydraulics":
+                self.engineering_design_page.refresh_wells()
             if _NAVIGATION[index] == "Engineering Modules":
                 self._refresh_engineering_modules()
             if _NAVIGATION[index] == "Planning & Offsets":
