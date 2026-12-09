@@ -8,6 +8,8 @@ asserts the things that actually break on a release and never break in a source 
 
 * the package imports from ``site-packages``, with no repository path on ``sys.path``;
 * the CLI entry point exists and answers ``--help`` / ``--version``;
+* the desktop launcher is installed under its supported name ``prog-proc`` **and** under the
+  historical ``drillintel-ui`` alias, and both answer with the same ``prog-proc`` parser;
 * a new workspace bootstraps its schema with **no** ``migrations/`` directory present - the
   documented ``stamped-from-metadata`` path, which is the only one an installed wheel has;
 * a well can be created and read back, so the schema is really usable and not merely present;
@@ -56,6 +58,14 @@ NEUTRAL_CWD = Path(tempfile.gettempdir()) / "drill intel neutral"
 
 #: The same, for the working tree of the smoke test itself.
 HOSTILE_DIR_NAME = "drill intel smoke \u2713"
+
+#: The supported desktop command, and the historical alias kept for compatibility.  Both are
+#: declared by the wheel; both run the same launcher, so both print the supported ``prog`` name.
+DESKTOP_COMMAND = "prog-proc"
+LEGACY_DESKTOP_COMMAND = "drillintel-ui"
+#: The sentence the launcher prints when the optional Qt runtime is absent.  It is asserted
+#: here because a release that fails with a linker traceback is a release nobody can act on.
+DESKTOP_QT_ABSENT_MARKER = "could not load its desktop runtime"
 
 _failures: list[str] = []
 
@@ -122,8 +132,8 @@ def inspect_artifact(kind: str, artefact: Path) -> None:
     """Read the artefact before installing it.
 
     What the wheel *carries* is part of the release contract, and it is easier
-    to see here than after an install has unpacked it.  Three things are
-    checked: both console scripts are declared, the type marker is shipped,
+    to see here than after an install has unpacked it.  Four things are
+    checked: every console script is declared, the type marker is shipped,
     and no migration script is shipped - the package bootstraps its schema from
     metadata, and shipping half a migration history would be worse than
     shipping none.
@@ -140,7 +150,14 @@ def inspect_artifact(kind: str, artefact: Path) -> None:
                 declared = archive.read(entry_points[0]).decode("utf-8", "replace")
             shipped = [name for name in names if name.startswith("drilling_intelligence/")]
         check(f"{kind}: wheel declares drillintel", "drillintel = " in declared, declared[:60])
-        check(f"{kind}: wheel declares drillintel-ui", "drillintel-ui = " in declared)
+        check(
+            f"{kind}: wheel declares the supported desktop command",
+            f"{DESKTOP_COMMAND} = " in declared,
+        )
+        check(
+            f"{kind}: wheel keeps the historical desktop alias",
+            f"{LEGACY_DESKTOP_COMMAND} = " in declared,
+        )
         check(
             f"{kind}: wheel ships the type marker",
             "drilling_intelligence/py.typed" in names,
@@ -152,6 +169,10 @@ def inspect_artifact(kind: str, artefact: Path) -> None:
         check(
             f"{kind}: wheel ships the UI package lazily (no Qt import at install)",
             "drilling_intelligence/ui/app.py" in shipped,
+        )
+        check(
+            f"{kind}: wheel ships the product identity module",
+            "drilling_intelligence/ui/product_identity.py" in shipped,
         )
         check(
             f"{kind}: wheel ships no database or workspace",
@@ -199,7 +220,8 @@ def smoke(kind: str, artefact: Path, workdir: Path) -> None:
     install(venv_root, artefact)
     python = _venv_program(venv_root, "python")
     cli = _venv_program(venv_root, "drillintel")
-    ui_cli = _venv_program(venv_root, "drillintel-ui")
+    desktop_cli = _venv_program(venv_root, DESKTOP_COMMAND)
+    legacy_cli = _venv_program(venv_root, LEGACY_DESKTOP_COMMAND)
 
     # 0. the virtualenv's own layout, both ways round.
     #    ``Scripts`` is where Windows puts the console scripts and ``bin`` is where
@@ -247,18 +269,29 @@ def smoke(kind: str, artefact: Path, workdir: Path) -> None:
             result.stdout.strip().splitlines()[0][:80] if result.stdout else result.stderr[:80],
         )
 
-    # 2b. the optional desktop entry point exists and fails closed without Qt.
+    # 2b. the desktop entry points exist and fail closed without Qt.
     #     The smoke test installs the wheel's runtime dependencies only, so Qt is
     #     absent here - which is exactly the state that has to be handled: a
     #     sentence a person can act on, exit code 2, and no traceback from the
     #     dynamic linker.  When Qt *is* present the launcher would open a window
     #     and block, so this check only runs in the Qt-absent state and says so.
-    ui_help = run([str(ui_cli), "--help"], cwd=NEUTRAL_CWD)
-    check(
-        f"{kind}: drillintel-ui --help",
-        ui_help.returncode == 0 and "drillintel-ui" in (ui_help.stdout + ui_help.stderr),
-        (ui_help.stdout + ui_help.stderr).strip().splitlines()[0][:80] if ui_help.stdout else "",
-    )
+    #
+    #     Both the supported command and the historical alias are driven, because
+    #     an alias that is declared in metadata but broken at runtime is not an
+    #     alias; it is a promise the installed product does not keep.
+    for label, program in ((DESKTOP_COMMAND, desktop_cli), (LEGACY_DESKTOP_COMMAND, legacy_cli)):
+        help_result = run([str(program), "--help"], cwd=NEUTRAL_CWD)
+        help_text = help_result.stdout + help_result.stderr
+        check(
+            f"{kind}: {label} --help answers with the supported launcher identity",
+            help_result.returncode == 0 and DESKTOP_COMMAND in help_text,
+            help_text.strip().splitlines()[0][:80] if help_text.strip() else "",
+        )
+        check(
+            f"{kind}: {label} --help describes program and procedure authoring",
+            "program" in help_text.lower() and "procedure" in help_text.lower(),
+        )
+
     qt_probe = run(
         [str(python), "-c", "import PySide6; print(PySide6.__version__)"], cwd=NEUTRAL_CWD
     )
@@ -266,21 +299,28 @@ def smoke(kind: str, artefact: Path, workdir: Path) -> None:
     if qt_present:
         print(f"  SKIP  {kind}: optional Qt is installed here; the absent-Qt path is not run")
     else:
-        ui_absent = run([str(ui_cli)], cwd=NEUTRAL_CWD, timeout=60)
+        ui_absent = run([str(desktop_cli)], cwd=NEUTRAL_CWD, timeout=60)
         message = ui_absent.stdout + ui_absent.stderr
         check(
-            f"{kind}: drillintel-ui without Qt exits 2",
+            f"{kind}: {DESKTOP_COMMAND} without Qt exits 2",
             ui_absent.returncode == 2,
             f"exit={ui_absent.returncode}",
         )
         check(
-            f"{kind}: drillintel-ui without Qt explains what to install",
-            "drillintel-ui could not load Qt" in message and "drilling-intelligence[ui]" in message,
+            f"{kind}: {DESKTOP_COMMAND} without Qt explains what to install",
+            DESKTOP_QT_ABSENT_MARKER in message and "drilling-intelligence[ui]" in message,
             message.strip().splitlines()[0][:80] if message.strip() else "",
         )
         check(
-            f"{kind}: drillintel-ui without Qt prints no traceback",
+            f"{kind}: {DESKTOP_COMMAND} without Qt prints no traceback",
             "Traceback (most recent call last)" not in message,
+        )
+        legacy_absent = run([str(legacy_cli)], cwd=NEUTRAL_CWD, timeout=60)
+        legacy_message = legacy_absent.stdout + legacy_absent.stderr
+        check(
+            f"{kind}: the historical alias fails closed the same way",
+            legacy_absent.returncode == 2 and DESKTOP_QT_ABSENT_MARKER in legacy_message,
+            f"exit={legacy_absent.returncode}",
         )
 
     # 3. a real workspace, bootstrapped with no migrations/ directory anywhere near it
