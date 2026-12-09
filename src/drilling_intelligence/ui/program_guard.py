@@ -15,6 +15,9 @@ What the guard adds:
 
 Rejection (``_do_decide(False)``), review, revise and compare are untouched.
 
+The guard is reversible (``uninstall_program_guard``) so that tests can install it without
+leaking a class-level patch into other test modules.
+
 Known limit, recorded in DEVELOPMENT_STATUS.md: this is a UI-level gate. The service
 layer gate (so the headless CLI is refused too) is a follow-up PR that edits
 ``engineering/authoring.py`` directly.
@@ -27,6 +30,7 @@ from typing import Any
 from ..engineering.program_readiness import ProgramReadiness, load_program_readiness
 
 _INSTALLED_FLAG = "_progproc_phase3_guard_installed"
+_ORIGINALS_ATTR = "_progproc_phase3_originals"
 
 
 def _attribution(record: Any) -> str:
@@ -81,7 +85,8 @@ def _refresh_header(page: Any) -> None:
     try:
         readiness = _readiness_for(page)
     except Exception as exc:  # noqa: BLE001 - header must never break the editor
-        header.setText(f"{render_header_text(getattr(page, '_record', None), None)}\nReadiness unavailable: {exc}")
+        base = render_header_text(getattr(page, "_record", None), None)
+        header.setText(f"{base}\nReadiness unavailable: {exc}")
         return
     header.setText(render_header_text(getattr(page, "_record", None), readiness))
 
@@ -129,10 +134,32 @@ def install_program_guard() -> None:
                 return
         original_decide(self, approved)
 
+    setattr(
+        ProgramBuilderPage,
+        _ORIGINALS_ATTR,
+        {
+            "_build_ui": original_build_ui,
+            "_load_record_into_editor": original_load,
+            "_do_decide": original_decide,
+        },
+    )
     ProgramBuilderPage._build_ui = _build_ui
     ProgramBuilderPage._load_record_into_editor = _load_record_into_editor
     ProgramBuilderPage._do_decide = _do_decide
     setattr(ProgramBuilderPage, _INSTALLED_FLAG, True)
 
 
-__all__ = ["install_program_guard", "render_header_text"]
+def uninstall_program_guard() -> None:
+    """Restore the original ``ProgramBuilderPage`` methods. Safe to call when not installed."""
+    from .authoring_pages import ProgramBuilderPage
+
+    originals = getattr(ProgramBuilderPage, _ORIGINALS_ATTR, None)
+    if not getattr(ProgramBuilderPage, _INSTALLED_FLAG, False) or not originals:
+        return
+    for name, function in originals.items():
+        setattr(ProgramBuilderPage, name, function)
+    delattr(ProgramBuilderPage, _ORIGINALS_ATTR)
+    setattr(ProgramBuilderPage, _INSTALLED_FLAG, False)
+
+
+__all__ = ["install_program_guard", "render_header_text", "uninstall_program_guard"]

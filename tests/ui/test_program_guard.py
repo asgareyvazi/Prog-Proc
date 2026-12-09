@@ -11,6 +11,16 @@ from drilling_intelligence.engineering.program_readiness import evaluate_section
 pytestmark = pytest.mark.ui
 
 
+@pytest.fixture(autouse=True)
+def _isolate_guard(qt_app):
+    """The guard patches ProgramBuilderPage at class level; never let it leak to other modules."""
+    from drilling_intelligence.ui.program_guard import uninstall_program_guard
+
+    uninstall_program_guard()
+    yield
+    uninstall_program_guard()
+
+
 def _blocked():
     return evaluate_sections(
         [
@@ -28,7 +38,7 @@ def _ready():
     )
 
 
-def _page(qt_app):
+def _page():
     from drilling_intelligence.ui.authoring_pages import ProgramBuilderPage
     from drilling_intelligence.ui.program_guard import install_program_guard
 
@@ -36,18 +46,25 @@ def _page(qt_app):
     return ProgramBuilderPage(lambda: None)
 
 
-def test_install_is_idempotent(qt_app) -> None:
+def test_install_is_idempotent_and_reversible() -> None:
     from drilling_intelligence.ui.authoring_pages import ProgramBuilderPage
-    from drilling_intelligence.ui.program_guard import install_program_guard
+    from drilling_intelligence.ui.program_guard import (
+        install_program_guard,
+        uninstall_program_guard,
+    )
 
+    original = ProgramBuilderPage._do_decide
     install_program_guard()
-    first = ProgramBuilderPage._do_decide
+    patched = ProgramBuilderPage._do_decide
+    assert patched is not original
     install_program_guard()
-    assert ProgramBuilderPage._do_decide is first
+    assert ProgramBuilderPage._do_decide is patched
+    uninstall_program_guard()
+    assert ProgramBuilderPage._do_decide is original
 
 
-def test_page_has_persistent_revision_header(qt_app) -> None:
-    page = _page(qt_app)
+def test_page_has_persistent_revision_header() -> None:
+    page = _page()
     try:
         assert page.revision_header.objectName() == "programRevisionHeader"
         assert page.revision_header.text() == "No Program revision open."
@@ -55,10 +72,10 @@ def test_page_has_persistent_revision_header(qt_app) -> None:
         page.close()
 
 
-def test_approval_is_refused_with_exact_blocking_list(qt_app, monkeypatch) -> None:
+def test_approval_is_refused_with_exact_blocking_list(monkeypatch) -> None:
     from drilling_intelligence.ui import program_guard
 
-    page = _page(qt_app)
+    page = _page()
     calls: list[object] = []
     try:
         page._program_id = "prog-1"
@@ -73,10 +90,10 @@ def test_approval_is_refused_with_exact_blocking_list(qt_app, monkeypatch) -> No
         page.close()
 
 
-def test_ready_revision_reaches_the_service_call(qt_app, monkeypatch) -> None:
+def test_ready_revision_reaches_the_service_call(monkeypatch) -> None:
     from drilling_intelligence.ui import program_guard
 
-    page = _page(qt_app)
+    page = _page()
     calls: list[object] = []
     try:
         page._program_id = "prog-1"
@@ -88,10 +105,10 @@ def test_ready_revision_reaches_the_service_call(qt_app, monkeypatch) -> None:
         page.close()
 
 
-def test_rejection_is_never_blocked(qt_app, monkeypatch) -> None:
+def test_rejection_is_never_blocked(monkeypatch) -> None:
     from drilling_intelligence.ui import program_guard
 
-    page = _page(qt_app)
+    page = _page()
     calls: list[object] = []
     try:
         page._program_id = "prog-1"
