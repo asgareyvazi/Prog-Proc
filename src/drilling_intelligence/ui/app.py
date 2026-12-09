@@ -36,6 +36,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         from .lifetime import application_shutdown, create_application
         from .main_window import MainWindow
+        from .program_guard import install_program_guard
         from .scope import apply_default_focused_shell
     except (ImportError, OSError, RuntimeError) as exc:
         print(
@@ -50,6 +51,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     app.setApplicationName(PRODUCT_NAME)
     app.setApplicationDisplayName(PRODUCT_DISPLAY_NAME)
     app.setOrganizationName(ORGANIZATION_NAME)
+    # Phase 3: the Program Builder readiness guard must be installed before any page is built,
+    # so every button connection reaches the guarded approval path.
+    install_program_guard()
     window = MainWindow(
         startup_workspace=args.workspace or "",
         startup_well=args.well or "",
