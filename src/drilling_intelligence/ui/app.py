@@ -1,7 +1,8 @@
-"""Optional ``drillintel-ui`` application entry point.
+"""Prog-Proc desktop application entry point.
 
-The import remains lazy so the default headless package and CLI do not require Qt.  A missing Qt
-runtime gets a short actionable error rather than a traceback from the dynamic linker.
+Qt imports remain lazy so metadata and command help work on systems where the optional desktop
+runtime is not installed. The historical ``drillintel-ui`` entry point remains as a compatibility
+alias; the supported public command is ``prog-proc``.
 """
 
 from __future__ import annotations
@@ -10,13 +11,21 @@ import argparse
 import sys
 from collections.abc import Sequence
 
+from .product_identity import (
+    DESKTOP_COMMAND,
+    ORGANIZATION_NAME,
+    PRODUCT_DESCRIPTION,
+    PRODUCT_DISPLAY_NAME,
+    PRODUCT_NAME,
+)
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="drillintel-ui",
-        description="Open the read-only Desktop Review Workbench for an existing workspace.",
+        prog=DESKTOP_COMMAND,
+        description=PRODUCT_DESCRIPTION,
     )
-    parser.add_argument("--workspace", "-w", help="existing workspace directory")
+    parser.add_argument("--workspace", "-w", help="existing Prog-Proc workspace directory")
     parser.add_argument("--well", help="well id or name to select after opening")
     parser.add_argument("--config", help="optional existing global settings TOML")
     return parser
@@ -29,20 +38,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .main_window import MainWindow
     except (ImportError, OSError, RuntimeError) as exc:
         print(
-            "drillintel-ui could not load Qt. Install the optional UI dependencies with "
-            '`pip install "drilling-intelligence[ui]"` and ensure the host has its Qt/OpenGL '
-            f"runtime libraries ({exc}).",
+            f"{PRODUCT_NAME} could not load its desktop runtime. Install the optional UI "
+            'dependencies with `pip install "drilling-intelligence[ui]"` and ensure Windows '
+            f"has its Qt/OpenGL runtime libraries ({exc}).",
             file=sys.stderr,
         )
         return 2
 
-    app = create_application(["drillintel-ui", *(argv or sys.argv[1:])])
-    app.setApplicationName("Prog-Proc Review Workbench")
+    app = create_application([DESKTOP_COMMAND, *(argv or sys.argv[1:])])
+    app.setApplicationName(PRODUCT_NAME)
+    app.setApplicationDisplayName(PRODUCT_DISPLAY_NAME)
+    app.setOrganizationName(ORGANIZATION_NAME)
     window = MainWindow(
         startup_workspace=args.workspace or "",
         startup_well=args.well or "",
         config_path=args.config or "",
     )
+    window.setWindowTitle(PRODUCT_DISPLAY_NAME)
     window.show()
     code = int(app.exec())
     # Do not return while a top-level widget is still valid. This is the same
