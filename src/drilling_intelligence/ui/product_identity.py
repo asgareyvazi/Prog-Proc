@@ -15,10 +15,15 @@ PRODUCT_DESCRIPTION = (
 ORGANIZATION_NAME = "Prog-Proc"
 DESKTOP_COMMAND = "prog-proc"
 LEGACY_DESKTOP_COMMAND = "drillintel-ui"
+# QSettings derives its default namespace from QApplication.applicationName().  Keep the
+# historical value during the public rebrand so existing workstation settings do not silently
+# move to a new registry key.  applicationDisplayName remains the current user-facing identity.
+LEGACY_SETTINGS_APPLICATION_NAME = "Prog-Proc Review Workbench"
 
 __all__ = [
     "DESKTOP_COMMAND",
     "LEGACY_DESKTOP_COMMAND",
+    "LEGACY_SETTINGS_APPLICATION_NAME",
     "ORGANIZATION_NAME",
     "PRODUCT_DESCRIPTION",
     "PRODUCT_DISPLAY_NAME",
