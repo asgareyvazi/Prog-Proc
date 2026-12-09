@@ -1,0 +1,87 @@
+name: Prog-Proc Windows Qt CI
+
+# Focused desktop qualification for the Prog-Proc product baseline.
+# This lane intentionally uses one supported runtime and the real Qt package.
+on:
+  pull_request:
+    branches:
+      - arena/5957b76d-prog-proc
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prog-proc-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Windows / Python 3.11 / Qt offscreen
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONUNBUFFERED: "1"
+      PYTHONFAULTHANDLER: "1"
+      QT_QPA_PLATFORM: offscreen
+      QT_OPENGL: software
+    steps:
+      - name: Preserve repository line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            constraints/*.txt
+
+      - name: Install project with test and Qt dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -c constraints/ui.txt -c constraints/build.txt -e ".[dev,ui]"
+
+      - name: Verify the offscreen Qt runtime
+        shell: pwsh
+        run: |
+          python -c "import platform; import PySide6; from PySide6.QtCore import qVersion; from PySide6.QtWidgets import QApplication; app = QApplication.instance() or QApplication([]); assert app.platformName() == 'offscreen', app.platformName(); print('python=' + platform.python_version()); print('pyside=' + PySide6.__version__); print('qt=' + qVersion()); print('platform=' + app.platformName())"
+
+      - name: Run the full test suite
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllText("pytest-run-state.txt", "NOT RUN - pytest step has not started`n", [Text.UTF8Encoding]::new($false))
+          python tools/ci_pytest.py --output pytest-output.txt --exit-file pytest-exit.txt --state-file pytest-run-state.txt -- --junitxml=pytest-junit.xml
+
+      - name: Record test totals
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path pytest-junit.xml) {
+            python tools/pytest_totals.py --stats pytest-totals.json --junit pytest-junit.xml --exit-file pytest-exit.txt --output pytest-output.txt --state-file pytest-run-state.txt
+          } else {
+            Write-Output "::notice::JUnit report was not produced; inspect pytest-run-state.txt and pytest-output.txt."
+          }
+
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prog-proc-windows-py311-qt-offscreen
+          path: |
+            pytest-output.txt
+            pytest-junit.xml
+            pytest-totals.json
+            pytest-exit.txt
+            pytest-run-state.txt
+          if-no-files-found: warn
