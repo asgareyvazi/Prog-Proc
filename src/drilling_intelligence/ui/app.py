@@ -37,6 +37,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         from .lifetime import application_shutdown, create_application
         from .main_window import MainWindow
+        from .scope import apply_default_focused_shell
     except (ImportError, OSError, RuntimeError) as exc:
         print(
             f"{PRODUCT_NAME} could not load its desktop runtime. Install the optional UI "
@@ -58,6 +59,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         config_path=args.config or "",
     )
     window.setWindowTitle(PRODUCT_DISPLAY_NAME)
+    # Phase 2: the default shell exposes only Program/Procedure authoring pages. Out-of-scope
+    # pages stay constructed (nothing is deleted) and are reachable with PROGPROC_SHOW_ALL_PAGES=1.
+    apply_default_focused_shell(window)
     window.show()
     code = int(app.exec())
     # Do not return while a top-level widget is still valid. This is the same

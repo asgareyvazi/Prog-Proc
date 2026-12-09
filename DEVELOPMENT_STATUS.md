@@ -28,7 +28,7 @@ Baseline debt: a pre-existing Ubuntu 26.04 Qt shard-evidence reconciliation fail
 
 The detailed audit is recorded in `docs/PHASE0_PRODUCTION_READINESS_AUDIT.md` (PR #4). PR #5 was a duplicate audit of the same file and is superseded by PR #4.
 
-## Phase 1 — product identity (this PR)
+## Phase 1 — product identity (PR #6, in review)
 
 Branch: `feat/phase1-product-identity`
 
@@ -47,12 +47,35 @@ Deliberately not changed in Phase 1:
 - Dependencies and Python version policy.
 - No code deleted.
 
+## Phase 2 — focused desktop shell (this PR)
+
+Branch: `feat/phase2-focused-shell` (stacked on `feat/phase1-product-identity`)
+
+Delivered:
+
+- `src/drilling_intelligence/ui/scope.py`: the single Prog-Proc page allow-list (`IN_SCOPE_NAVIGATION`) plus `apply_default_focused_shell(window)`.
+- `src/drilling_intelligence/ui/app.py`: the launcher applies the focused shell after the window is constructed and before `show()`.
+- `tests/ui/test_focused_shell.py`: five offscreen contracts — allow-list visibility, no deletion and preserved row/page index mapping, a visible row is selected on startup, the legacy flag restores every page, and the allow-list titles still exist in `MainWindow._NAVIGATION`.
+
+Default-visible navigation (9 of 33 entries): Overview, Well Workspace, Intake, Program Builder, Procedure Builder, Template Library, Source Extraction, Document Center, Import & Export.
+
+Hidden by default (24 entries, still constructed, nothing deleted): Batch DDR Import, DDR Candidates, Survey Import, Trajectory, Mud Engineering, Mud Program & Hydraulics, Daily DDR, Operations & NPT, Engineering Modules, Planning & Offsets, Analytics, Search, AI Copilot, Decision, Comparison, Report, Sections, Plan vs Actual, Records, Evidence, Conflicts, Relations, Calculations, History.
+
+Design decisions:
+
+- `main_window.py` (209 KB) is not edited. The filter lives in its own module and is applied from the launcher. This keeps the blast radius of Phase 2 to two small files plus a test.
+- Rows are hidden with `QListWidgetItem.setHidden(True)` instead of removing entries from `_NAVIGATION`. Removing or reordering entries would break the `navigation row == pages index` invariant asserted by `tests/ui/test_authoring_pages.py`, `tests/ui/test_workbench.py` and `tests/ui/test_ddr_comparison_ui.py`.
+- `PROGPROC_SHOW_ALL_PAGES=1` restores the full legacy navigation for regression work.
+- No page widget is destroyed, no signal is disconnected, no engineering code path is removed.
+
+Known follow-up: `MainWindow.setWindowTitle("Prog-Proc — Review Workbench")` and the class docstring ("read-only desktop consumer") are still hardcoded inside `main_window.py`. The launcher already overrides the title with `PRODUCT_DISPLAY_NAME`; the in-file text is corrected in a later targeted PR that edits `main_window.py` directly.
+
 ## Active delivery chain
 
 1. Done — focused Windows CI lane (PR #3).
 2. Done — baseline and production-readiness audit (PR #4).
-3. In review — Phase 1 product identity and launcher.
-4. Next — Phase 2 focused desktop shell: default navigation exposes only Program/Procedure authoring, sources, templates, export, audit/provenance; out-of-scope pages hidden behind a legacy flag, not deleted.
+3. In review — Phase 1 product identity and launcher (PR #6).
+4. In review — Phase 2 focused desktop shell (this PR).
 5. Next — Phase 3 Program authoring lifecycle hardening.
 6. Next — Phase 4 Procedure authoring lifecycle hardening.
 7. Next — Phase 5 standard generic English templates and import workflow.
@@ -83,11 +106,10 @@ Current out-of-scope areas:
 
 ## Next PR target
 
-Branch: `feat/phase2-focused-shell`
+Branch: `feat/phase3-program-authoring`
 
 Required changes:
 
-- define the Prog-Proc page allow-list in one module;
-- the default `MainWindow` navigation shows only the allow-listed pages;
-- out-of-scope pages are still constructed only when a legacy flag/environment variable is set, so existing tests keep their coverage;
-- offscreen UI test that the default shell has no DDR, NPT, Mud, Trajectory, Survey or Engineering Design entry.
+- Program Builder: block submit/approve when a required section is `OWNER_DECISION_REQUIRED` and surface the exact blocking list in the UI.
+- Program Builder: show revision, status and approval attribution in a persistent header, not only in the transient status label.
+- Offscreen tests for the refusal path (incomplete program cannot be submitted) and for the attribution header.
