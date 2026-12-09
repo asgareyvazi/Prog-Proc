@@ -1,0 +1,277 @@
+# Phase 0 production-readiness audit for Prog-Proc
+
+Last updated: 2026-12-09
+Branch audited: `arena/5957b76d-prog-proc`
+Head audited: `8db5e2b8eeaeba080d19db52a7ec6f5662888431`
+Product target: standalone Windows desktop authoring app for Drilling Programs and operating Procedures
+
+## Executive verdict
+
+Prog-Proc has useful foundations, but it is not yet ready for use as the final Windows desktop product.
+
+The current branch already contains real assets that should be retained: SQLite workspace/database foundations, document/version records, provenance and audit facilities, extraction support, revisioned Program/Procedure records, write-capable Qt authoring pages, controlled templates, and read-only export code for JSON/HTML/DOCX/PDF.
+
+The blockers are not a total absence of functionality. The blockers are product focus, packaging, user workflow, and acceptance hardening:
+
+1. The product still identifies itself as `drilling-intelligence`, with knowledge/RAG/digital-twin language in metadata and documentation.
+2. The desktop launcher is still `drillintel-ui` and describes a read-only review workbench, not Prog-Proc authoring.
+3. The UI surface is mixed with out-of-scope DrillMaster/DrillAI-era features such as DDR, mud, trajectory, engineering design, review workbench, and intelligence modules.
+4. Program/Procedure authoring exists, but it needs a focused shell, new/open workspace workflow, Windows acceptance tests, and release-grade save/export smoke coverage.
+5. DOCX/PDF export exists in code, but final Windows qualification and installer packaging are not present.
+6. A Windows installer pipeline is missing.
+
+The correct next move is not to delete existing code. Freeze out-of-scope features, hide them from the default Prog-Proc UI, and harden the authoring/export path through small PRs.
+
+## Phase 0 CI baseline
+
+The first baseline CI lane was merged into `arena/5957b76d-prog-proc` at `8db5e2b8eeaeba080d19db52a7ec6f5662888431`.
+
+Observed PR #3 check runs showed the new `Windows / Python 3.11 / Qt offscreen` lane succeeded. The broader historical CI surface reported many green jobs, including Windows and Linux full-suite reports. One observed failure remained in `Ubuntu 26.04 Qt shard evidence reconciliation`; this is recorded as a pre-existing CI-surface concern, not a blocker introduced by Phase 0 documentation.
+
+Baseline rule for all following PRs:
+
+- A failure already present on the audited branch may be recorded as baseline debt.
+- A new failure introduced by the current PR must be fixed in that PR.
+- Baseline debt is never a valid reason to stop a phase; it is only a reason to avoid claiming that the phase is fully qualified.
+
+## Production-readiness matrix
+
+| Area | Verdict | Evidence | What is usable now | Gap before Windows use |
+|---|---|---|---|---|
+| SQLite system of record | Usable foundation | `src/drilling_intelligence/database/*`, migrations through 003x | Local persistence, migrations, audit/provenance foundations | Needs release smoke test on fresh user workspace |
+| Program data model | Partially usable | `src/drilling_intelligence/engineering/authoring.py:1-120`, `repository.py`, Program models | Revisioned Program authoring service exists | Needs focused UI workflow, validation UX, acceptance tests |
+| Procedure data model | Partially usable | `src/drilling_intelligence/engineering/authoring.py:1-120`, `authoring_pages.py:1-40` | Procedure authoring service and page exist | Needs guided create/edit/review workflow and procedure-from-program hardening |
+| Qt desktop editor | Partially usable | `src/drilling_intelligence/ui/authoring_pages.py:1-40`, `tests/ui/test_authoring_pages.py` | Real write-capable authoring pages exist | Default shell is still mixed with review/out-of-scope pages |
+| Templates | Partially usable | `src/drilling_intelligence/engineering/templates.py:1-55` | Standard skeleton templates exist and deliberately avoid fake engineering values | Needs richer generic program/procedure template and later company template import |
+| Export | Partially usable | `src/drilling_intelligence/engineering/export.py:1-30` | JSON/HTML/DOCX/PDF export path is present and records lifecycle state/watermark | Needs Windows DOCX/PDF smoke tests and installer acceptance |
+| Import/provenance | Partially usable | `src/drilling_intelligence/documents/*`, `extraction/*`, `ingestion/*`, provenance tests | The repo has document extraction and provenance foundations | Needs a simple Prog-Proc import wizard for Excel/CSV/PDF/Word inputs |
+| Engineering calculations for program | Partially usable but overbroad | `src/drilling_intelligence/engineering/*`, `operations/cement.py`, `operations/casing.py` | Some deterministic engineering code exists | Must restrict exposed calculations to program-writing needs only |
+| Windows packaging | Missing | no PyInstaller/Inno/installer workflow found in repo | none | Add build spec, installer script, artifact workflow, smoke test |
+| Product identity | Failing | `pyproject.toml:5-24`, `README.md:1-20`, `src/drilling_intelligence/ui/app.py:1-30` | none | Rename user-facing identity to Prog-Proc without unsafe package rename in first step |
+
+## Scope-control findings
+
+### In-scope for Prog-Proc v1
+
+These parts are useful and should be retained/hardened:
+
+| Component | Status | Keep because |
+|---|---|---|
+| `src/drilling_intelligence/engineering/authoring.py` | Keep/harden | Service-level Program/Procedure authoring boundary already exists. |
+| `src/drilling_intelligence/engineering/repository.py` | Keep/harden | Central repository for revisioned engineering records. |
+| `src/drilling_intelligence/engineering/templates.py` | Keep/harden | Program/Procedure skeletons match the template-first product direction. |
+| `src/drilling_intelligence/engineering/export.py` | Keep/harden | Controlled export to final document formats is core product scope. |
+| `src/drilling_intelligence/ui/authoring_pages.py` | Keep/harden | Write-capable Qt Program/Procedure pages already exist. |
+| `src/drilling_intelligence/documents/*` | Keep | Document/version foundations are explicitly in scope. |
+| `src/drilling_intelligence/extraction/*` | Keep | PDF/Excel/Word extraction supports source-backed authoring. |
+| `src/drilling_intelligence/evidence/*` | Keep | Provenance and evidence links are core product requirements. |
+| `migrations/versions/*0027*` to later Program/Procedure migrations | Keep | Existing database evolution must remain stable. |
+
+### Freeze or hide from default Prog-Proc UI
+
+These areas are outside the current product mission and must not receive new feature work unless explicitly approved in a separate PR:
+
+| Area | Files/modules | Reason |
+|---|---|---|
+| DDR authoring/import/comparison | `src/drilling_intelligence/operations/ddr.py`, `ddr_batch.py`, `ddr_candidates.py`, `ddr_comparison.py`, `ui/ddr_candidates_page.py` | Daily Drilling Report workflow belongs to DrillMaster, not Prog-Proc v1. |
+| NPT and operational event cycles | `operations/*` lifecycle/event work not needed by program writing | Outside v1 authoring/export mission. |
+| Mud design and hydraulics workflows | `ui/mud_page.py`, `engineering/hydraulics.py`, `engineering/mud_rheology.py`, `operations/mud.py` | Full drilling calculation workflows are outside Prog-Proc v1. |
+| Trajectory/survey design UI | `ui/trajectory_page.py`, `engineering/trajectory.py`, `operations/survey.py` | Only source-backed program statements are needed now. |
+| Engineering design workbench | `ui/engineering_design_page.py`, `engineering/design_service.py` | Too broad for v1 authoring shell. |
+| AI/knowledge/RAG language and modules | `intelligence/*`, `knowledge/*`, `retrieval/*`, README identity | Belongs to DrillAI scope, not Prog-Proc user-facing product. |
+| Cost/HSE/well-control standalone workflows | `operations/cost.py`, `operations/hse.py`, `operations/well_control.py` | Can be referenced in program sections, but standalone product workflows are out of scope. |
+
+Freeze rule: do not delete these modules in the next PRs. Hide from navigation and stop expanding them. Removal, if desired later, requires a dedicated owner-approved PR.
+
+## Blockers and required fixes
+
+### B-001 — Product identity still says Drilling Intelligence
+
+Evidence:
+
+- `pyproject.toml:5-24` declares `name = "drilling-intelligence"`, description as "Drilling Intelligence & Knowledge Platform", and keywords including `digital-twin`, `knowledge-graph`, and `rag`.
+- `README.md:1-20` starts as Drilling Intelligence and explains document intelligence/citation answering, not Program/Procedure authoring.
+
+Impact: a Windows user will install the wrong product identity, and future PRs will keep mixing DrillAI scope back into Prog-Proc.
+
+Fix: first change user-facing identity only: app name, launcher name, README, docs. Do not rename the internal Python package in the first identity PR because that would cause widespread import churn.
+
+### B-002 — Desktop launcher is still `drillintel-ui`
+
+Evidence:
+
+- `src/drilling_intelligence/ui/app.py:1-30` documents an optional `drillintel-ui` entry point and describes a read-only Desktop Review Workbench.
+- The error message in the same file tells users to install `drilling-intelligence[ui]`.
+
+Impact: even if the authoring pages work, the first user-facing command and error path are wrong.
+
+Fix: add a `prog-proc` / `prog-proc-ui` entry point that opens the focused authoring shell. Keep the old launcher only as compatibility if tests require it.
+
+### B-003 — Main window is still mixed with the review workbench
+
+Evidence:
+
+- `src/drilling_intelligence/ui/main_window.py:1-8` describes "Desktop Review Workbench and Program/Procedure authoring window".
+- The file imports and wires many pages that are not needed for Prog-Proc authoring.
+
+Impact: user workflow is confusing and increases regression risk. It also makes out-of-scope features look supported.
+
+Fix: create a focused Prog-Proc shell with navigation limited to workspace, documents/sources, Program Builder, Procedure Builder, templates, export, and audit/provenance. Hide all DDR/mud/trajectory/design workbench pages by default.
+
+### B-004 — Authoring pages exist but are not yet release workflow
+
+Evidence:
+
+- `src/drilling_intelligence/ui/authoring_pages.py:1-10` states the pages are real write-capable editors backed by database services.
+- `tests/ui/test_authoring_pages.py` exists and exercises offscreen Program/Procedure page behavior.
+
+Impact: good foundation, but a user still needs a complete path: create/open workspace, enter well metadata, build program, revise, review, approve, export.
+
+Fix: add smoke tests for a complete Program and Procedure lifecycle through the focused shell, not only page-level widgets.
+
+### B-005 — Templates are intentionally structure-only
+
+Evidence:
+
+- `src/drilling_intelligence/engineering/templates.py:1-18` explicitly says templates supply only structure and no engineering values, safety wording, or operating instructions.
+- `src/drilling_intelligence/engineering/templates.py:20-55` contains a generic drilling program skeleton with sections such as cover, design basis, well profile, hole/casing, mud, BHA, survey, cementing, HSE, risk, time/cost, logistics.
+
+Impact: this is safe and correct for v1 without company examples, but not enough for a final polished company-style document.
+
+Fix: keep the no-fake-values rule. Expand the generic template into a professional standard English document structure with placeholders, source requirements, approval blocks, and export layout metadata. Add company template later when supplied.
+
+### B-006 — Export code exists but final document acceptance is not proven
+
+Evidence:
+
+- `src/drilling_intelligence/engineering/export.py:1-18` claims controlled export to JSON, HTML, DOCX and PDF with lifecycle status, draft watermark, approval attribution, race-safe publication, and redaction.
+
+Impact: the functionality may be present but cannot be called release-ready until the Windows path proves DOCX/PDF creation through the UI and installer environment.
+
+Fix: add Windows smoke tests that generate DOCX and PDF from an approved sample Program/Procedure in a temporary workspace. Save artifacts in CI for inspection.
+
+### B-007 — Installer pipeline is absent
+
+Evidence:
+
+- Repository workflow list contains CI workflows but no dedicated Windows packaging workflow.
+- No PyInstaller/Inno Setup/NSIS packaging files were found in the current tree.
+
+Impact: the software cannot be delivered as the requested Windows 10/11 64-bit EXE installer.
+
+Fix: add PyInstaller one-folder or one-file build, then wrap with an EXE installer. The installer must create Start Menu shortcut, local app data workspace defaults, and include license/README.
+
+### B-008 — Python/runtime target is inconsistent with requested packaging
+
+Evidence:
+
+- `pyproject.toml:8-13` sets Python floor to 3.11 but comments say the target runtime is CPython 3.14.
+- The requested user package is Windows 10/11 64-bit EXE installer, which should pin the embedded runtime used for packaging.
+
+Impact: release reproducibility is unclear.
+
+Fix: use Python 3.11 for the v1 Windows installer because the new baseline CI lane and user's requested target are aligned there. Leave broader Python compatibility tests as non-release evidence until explicitly changed.
+
+### B-009 — Existing open PR #2 is out of scope for this product mission
+
+Evidence:
+
+- Open PR #2 title is `Build revisioned mud design and laminar hydraulics workflow`.
+
+Impact: merging it now would grow mud/hydraulics scope instead of finishing Program/Procedure authoring.
+
+Fix: do not merge PR #2 into the Prog-Proc v1 chain unless the owner explicitly reclassifies it. Treat as parked/out-of-scope.
+
+## Delivery chain after this audit
+
+### PR #5 — Product identity and launcher
+
+Goal: make the installed/user-facing app clearly Prog-Proc without risky internal package rename.
+
+Scope:
+
+- Add `prog-proc-ui` launcher.
+- Update UI title and startup descriptions to Prog-Proc.
+- Update README to explain Prog-Proc v1 only.
+- Keep internal import path `drilling_intelligence` for now to avoid a huge unsafe rename.
+- Add tests that verify the new launcher parser and identity strings.
+
+Global stop conditions:
+
+- Do not delete old code.
+- Do not rename the internal package.
+- Do not merge out-of-scope PR #2.
+- Do not change Python/dependency policy.
+
+### PR #6 — Focused desktop shell
+
+Goal: make the default UI show only Prog-Proc authoring functions.
+
+Scope:
+
+- Add a focused navigation mode for Program/Procedure authoring.
+- Hide DDR, mud, trajectory, review/intelligence and engineering-design pages from default navigation.
+- Keep the code importable for existing tests, but do not expose it in the v1 shell.
+- Add UI tests verifying only in-scope navigation labels are visible.
+
+### PR #7 — Program authoring hardening
+
+Goal: make Program authoring reliable enough for real use.
+
+Scope:
+
+- Create Program from generic template.
+- Edit section content, source references, owner decisions, revision metadata.
+- Submit/review/approve with distinct reviewer.
+- Reject stale edits and incomplete required fields with readable UI errors.
+- Add full lifecycle smoke test.
+
+### PR #8 — Procedure authoring hardening
+
+Goal: make Procedure creation and linkage reliable.
+
+Scope:
+
+- Create standalone procedure from generic template.
+- Generate procedure skeleton from an approved Program where safe.
+- Link Procedure to exact Program revision.
+- Preserve source/provenance per step.
+- Add review/approval and export smoke.
+
+### PR #9 — Generic template and import workflow
+
+Goal: support the user's current decision to start from a standard generic template.
+
+Scope:
+
+- Expand standard drilling program and operational procedure templates.
+- Add guided source import for Excel/CSV/PDF/Word into the authoring workflow.
+- Record source/provenance for imported values.
+- Keep all placeholders explicit; no fake engineering content.
+
+### PR #10 — Export hardening
+
+Goal: make final English DOCX/PDF output usable.
+
+Scope:
+
+- Polish DOCX/PDF layout for cover page, revision table, approval, sections, appendices, source register.
+- Include draft watermark until approval.
+- Include source/provenance appendix.
+- Add CI artifact export for sample Program and Procedure.
+
+### PR #11 — Windows EXE installer
+
+Goal: deliver the requested Windows 10/11 64-bit installer.
+
+Scope:
+
+- Add packaging script and pinned Windows build workflow.
+- Build app executable with Qt included.
+- Wrap into EXE installer.
+- Add install/run smoke check.
+- Publish CI artifact for manual installation.
+
+## Immediate recommendation
+
+Proceed to PR #5. The first code PR should not try to finish features. It should establish the Prog-Proc identity and a clean launcher so all following work is anchored to the correct product.
