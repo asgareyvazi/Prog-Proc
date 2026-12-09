@@ -12,42 +12,28 @@ part of this repository serves that sentence.
 
 ## Status
 
-Phase 0, the knowledge layer, and the engineering domain core. What exists and runs today:
+> **Verified baseline (not the current mission worktree):** branch `arena/5957b76d-prog-proc` at `7b045178df7452785e3485e5a81443062b639763` passed Linux CI run [43847104978](https://github.com/asgareyvazi/Prog-Proc/actions/runs/43847104978), final attempt 2, and Windows CI run [43847673684](https://github.com/asgareyvazi/Prog-Proc/actions/runs/43847673684), attempt 1. The historical replay job in Linux run 43847104978 passed while preserving the original historical run's `failure`. Evidence is SHA-scoped. The first Program/Procedure authoring slice was pushed as `8add9067fd3d4565edd964146bc8cfc330a9e5aa`; exact-SHA CI exposed stale migration-head/test expectations and package-lock drift. A corrective test/docs/constraint update is in progress and remains **not CI-qualified** until the final pushed SHA passes required Linux and Windows workflows.
 
-| area | state |
-| --- | --- |
-| Document ingestion: scan, content-hash planning, incremental runs | **implemented, tested end to end** |
-| Extraction: PDF (PyMuPDF), XLSX (openpyxl), DOCX (python-docx), text/CSV | **implemented, tested on a generated corpus of real files** |
-| Field extraction with typed units and per-value provenance | **implemented, tested with positive *and* negative ground truth** |
-| Classification over the taxonomy with evidence and confidence | **implemented, deterministic (no model calls)** |
-| Registry: versions, supersede/duplicate links, revisions, status, audit trail | **implemented, tested** |
-| Schema and migrations | **implemented** (Alembic owns the schema; SQLite per workspace) |
-| Search: BM25 over chunks, filters, cited results, optional re-verification against the file | **implemented** (a disposable SQLite sidecar, rebuilt rather than migrated) |
-| Retrieval & Evidence: search locates candidates, retrieval re-reads each from the authoritative database and returns verified, deterministic, provenance-carrying evidence (or the reason a candidate is not authoritative) | **implemented, tested forensically** (`docs/DECISIONS.md` ADR-0013) |
-| Evidence packages: a set of topics composed into one deduplicated, content-addressed answer that stores its own query and reports staleness as a named diff (added / removed / changed) | **implemented, tested forensically** (`docs/DECISIONS.md` ADR-0014) |
-| Citation auditor: re-reads each item's source file (hash + recorded location) and reports whether the citation still holds - MATCH / MISMATCH / UNREADABLE / NOT_CHECKABLE, opt-in via `evidence query --verify` | **implemented, tested forensically** (`docs/DECISIONS.md` ADR-0015) |
-| Knowledge: typed facts with per-value provenance, entities, edges, conflict records and human resolutions | **implemented, tested end to end** (`docs/DECISIONS.md` ADR-0008) |
-| Operational records: DDR as a first-class record, operations, events, NPT, problems — written by an idempotent, self-reporting promotion | **implemented, tested end to end** (`docs/DECISIONS.md` ADR-0010) |
-| Engineering records: programmes with targets, versioned procedures, lessons, best practices, recommendations, risks, costs, rigs, service companies | **implemented, tested** (revision chains and lifecycles enforced in the schema) |
-| The generic engineering record: a computed number stored with its method, version, inputs and units, assumptions, validation, confidence and evidence | **implemented, tested** (`record_calculation`; re-running is a no-op, superseding keeps the old row) |
-| Executable calculation V1: the explicit, fail-closed NPT roll-up through `EngineeringService` | **implemented, tested end to end** — NPT roll-up V1 is the only registered executable method; review never recalculates |
-| Field intelligence: derived timelines, NPT/problem rollups, offset candidates, recurring patterns with staleness checks | **implemented, tested on a two-well golden field** (`docs/DOMAIN.md`) |
-| Decision pack: one deterministic, evidence-backed read model per well/field/project - execution vs plan, per-currency economics, stated risk, learning, patterns, recommendations, calculations, freshness, limitations and observations (`fields decision`) | **implemented, tested, query-count scale-certified at 41 SELECTs regardless of row count** (`docs/DECISIONS.md` ADR-35) |
-| Comparison pack: two or more wells side by side on the same recorded basis - per-metric values with `COMPARABLE`/`INCOMPARABLE`/`MISSING`/`UNRESOLVED` states, unit and risk-scale identity gates, offset-candidate discovery, forensic evidence, limitations (`fields compare`) | **implemented, tested, query-count scale-certified at 6 + 39 SELECTs per subject** (`docs/DECISIONS.md` ADR-36) |
-| Analyst question catalog: sixteen fixed question ids answered as typed JSON with declared params, scope, evidence, lifecycle and missing-value semantics - no natural-language parsing, no AI (`analyze`) | **implemented, tested** - every answer reuses the certified read paths unchanged (`docs/DECISIONS.md` ADR-36) |
-| Engineering report: a deterministic `engineering-report/1` document composed from the decision or comparison pack, with standalone HTML, inline SVG charts, a source-lineage appendix, and a native workbench preview (`fields report`; `--verify-citations` is optional) | **implemented, tested** - a citation match is not scope, freshness, or complete coverage; selected wells are the report subject (`docs/DECISIONS.md` ADR-37, ADR-38, ADR-39, ADR-40, ADR-41) |
-| Domain CLI: `records`, `records rollup`, `records review` (read-only evidence boundary), `timeline`, `fields`, `patterns`, `lessons`, `evidence` (addressable packages with a freshness check and an opt-in `--verify` citation audit), and `doctor`'s integrity checks over them | **implemented** — and the boundary is written down, not implied |
-| Optional Desktop Review Workbench V1 (`drillintel-ui`) | **implemented, read-only** — PySide6-Essentials is optional; it consumes `DomainReviewService`, supports current/history, evidence/citation audit, conflicts, relations, calculations and plan/actual without creating a second read model. A close refused by a running worker does not quit the process or destroy that window |
-| Ollama provider adapter: `drillintel ai status` probes `/api/tags`; completion and embedding calls return non-authoritative text or vectors | **implemented, not on the engineering path** — an embedding is accepted only when it is finite, one vector per input, and names the requested model; a path, query, or credential in the endpoint sends no request; `doctor` does not probe; `openai-compatible` has no adapter (`docs/DECISIONS.md` ADR-51, ADR-52) |
-| Skills and additional engineering-calculation *engines* | planned — NPT roll-up V1 is the deliberately narrow exception; additional methods need an explicit capability contract and evidence policy, not a generic computation engine |
-| Risk scoring methodology, a cost/AFE engine, plan-vs-actual dashboards | **deliberately not built** — what each one refuses to invent, and why, is in `docs/DOMAIN.md` |
+Prog-Proc remains **local-first, single-user, Pre-Alpha**. SQLite is the only qualified database; PostgreSQL remains **NOT QUALIFIED**. Actor strings are review attribution, not authentication. Physical Windows workstation acceptance is **NOT RUN**. MinerU/OCR accuracy is **NOT RUN / NOT QUALIFIED** without real local inference and valid ground truth. Only `npt.hours_rollup` V1 is an executable engineering calculation. Risk scoring, AFE/currency methods, trajectory, hydraulics, casing/cement design and other engineering methods remain disabled or owner-gated.
 
-Nothing here needs a GPU, a model download, or a server. `mineru` (for scanned pages) is a real
-optional integration: install it separately and the router will use it, otherwise the built-in
-extractors carry on. The Ollama adapter is also optional and local. `drillintel doctor` names the
-configured provider and does not contact it. `drillintel ai status` probes only when asked, and a
-successful probe does not write a record. Installing Ollama changes that probe; it does not change
-extraction, promotion, search, or citation audit.
+## Engineering product capability
+
+The source-grounded inventory, public-workflow status, acceptance criteria, owner gates and ordered Program/Procedure roadmap are in [`docs/ENGINEERING_PROGRAM_PROCEDURE_MASTER_PLAN.md`](docs/ENGINEERING_PROGRAM_PROCEDURE_MASTER_PLAN.md). The product currently has first-class Program/Procedure identity, revisions, lifecycle and provenance in its domain model. A model or repository method alone is not a usable authoring product.
+
+The current mission worktree adds a first headless authoring slice: structured Program sections and targets, structured Procedure steps, strict bounded JSON CLI commands, draft-only edits with stale-write tokens, structural checklists, technical-review attribution, revision copying and read-only revision comparisons. It **does not yet provide a writable Qt Program/Procedure editor, templates, controlled DOCX/PDF exports, exact-revision Program-to-Procedure operational links, or engineering calculation methods beyond NPT roll-up**. It is not a complete professional engineering authoring platform. See [`docs/PROGRAM_PROCEDURE_AUTHORING_CLI.md`](docs/PROGRAM_PROCEDURE_AUTHORING_CLI.md) for the current CLI workflow and limits.
+
+Existing workspace features include source-versioned document ingestion/extraction, an operator Intake workflow, manual DDR authoring and read-only comparison, operational/NPT records, lessons/risks/cost records, evidence/provenance, plan-versus-actual for supported measures, reports and a Qt Review Workbench. The workbench currently is primarily a review/read surface; Qt offscreen CI is not physical Windows acceptance. The inventory classifies each capability by its actual public entry point and tests; see the master plan rather than reading this overview as a qualification claim.
+
+The built-in application path needs no GPU, model download, or server. `mineru` is a separate,
+optional runtime for PDF layout/OCR. The application defaults its model source to `local`, so ordinary
+extraction only uses preinstalled model files and does not implicitly fetch them. An operator may
+explicitly select a remote model source in configuration; that choice can contact its configured
+provider during parsing and must be governed by the operator's network/data policy. Without the
+runtime or local models, the built-in extractors carry on and report when a scanned PDF needs OCR. The Ollama adapter is also
+optional and local. `drillintel doctor` names the configured provider and does not contact it.
+`drillintel ai status` probes only when asked, and a successful probe does not write a record.
+Installing Ollama changes that probe; it does not change extraction, promotion, search, or citation
+audit.
 
 ## Quick start
 
@@ -63,6 +49,48 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/ruff format --check src tests migrations
 .venv/bin/python -m compileall -q src tests migrations
 ```
+
+For a local, human-governed intake pass, add a source reference, inspect its transient preview, record a disposition, and explicitly register only reviewed bytes:
+
+```bash
+drillintel intake add /path/to/handover.txt --workspace /path/to/workspace --by operator
+drillintel intake list --workspace /path/to/workspace --status QUEUED --json
+drillintel intake preview ITEM_ID --workspace /path/to/workspace
+drillintel intake decide ITEM_ID --workspace /path/to/workspace --decision REVIEWED --by reviewer --reason "source inspected"
+drillintel intake register ITEM_ID --workspace /path/to/workspace --by registrar --reason "register reviewed source" --well WELL_ID
+```
+
+Registration links the source through the existing Document Registry and does not promote domain records. The optional desktop workbench also exposes **Intake** and **Daily DDR** navigation pages. Daily DDR submission creates candidate operations; confirmation/rejection is a separate review action. See `docs/PROJECT_CONTEXT.md` and the relevant ADRs for the lifecycle contract.
+
+The headless `ddr` command is a service adapter for manual authoring, not an import path. Create a strict UTF-8 JSON snapshot (max 1 MiB); `save` requires every field so omitted values are never silently cleared:
+
+```json
+{
+  "report_date": "2026-11-07",
+  "report_number": "DDR-2026-311",
+  "shift": "Day",
+  "summary": "Operator-entered shift summary",
+  "activities": [
+    {
+      "operation_type": "drilling",
+      "label": "Drilled the 12 1/4 in interval",
+      "description": "Operator-entered wording",
+      "period_text": "06:00-18:00"
+    }
+  ]
+}
+```
+
+```bash
+drillintel ddr create --well A-3 --content shift.json --by operator --reason "Start daily report" --workspace /path/to/workspace --json
+drillintel ddr show REPORT_ID --workspace /path/to/workspace --json
+drillintel ddr submit REPORT_ID --expected-updated-at TIMESTAMP --by operator --reason "Ready for review" --workspace /path/to/workspace --json
+drillintel ddr actions REPORT_ID --workspace /path/to/workspace --json
+# Decide only an action shown above; scope/status/revision/timestamp are checked again by ReviewActionService.
+drillintel ddr decide REPORT_ID --well A-3 --action confirm --expected-status CANDIDATE --expected-revision 1 --expected-updated-at TIMESTAMP --by reviewer --reason "Reviewed shift evidence" --workspace /path/to/workspace --json
+```
+
+The timestamp and revision are read from `ddr show`; save also requires a complete replacement snapshot. Review actor IDs are declared audit values, not authenticated identities. Confirmation of a DDR report does not silently confirm each candidate operation.
 
 The same gates run in CI on both supported runtimes - the CPython 3.11 floor and the 3.14 product
 target named in `docs/DECISIONS.md` ADR-0002 - see `.github/workflows/ci.yml`. Required jobs pin
@@ -86,6 +114,54 @@ wheel bootstraps its schema from the ORM metadata and stamps it at the current r
 deliberately does not carry the Alembic scripts; `doctor` reports that mode as healthy rather than
 as drift.
 
+### Optional MinerU 4 PDF runtime
+
+MinerU is an optional, separately managed parser for complex/scanned PDFs. It is **not** part of
+Prog-Proc's core dependencies, and neither application startup nor `drillintel doctor` downloads
+models or probes MinerU. Keep the parser in its own environment; use the path to its `mineru` entry
+point and let the adapter resolve the adjacent `mineru-kit` parser:
+
+```bash
+python3 -m venv /opt/prog-proc-mineru
+/opt/prog-proc-mineru/bin/python -m pip install "mineru==4.1.7"
+export DRILLINTEL_MINERU_MODE=cli
+export DRILLINTEL_MINERU_BINARY=/opt/prog-proc-mineru/bin/mineru
+export DRILLINTEL_MINERU_TIER=flash
+```
+
+MinerU 4's `mineru-kit parse` writes the `docvortex.middle` contract, which Prog-Proc normalizes
+into page-anchored text/table output with source locators. The regular HTTP adapter accepts only the
+legacy multipart/JSON parse contract; MinerU 4's attachment/ZIP `/v1/file_parse` API is not treated as
+compatible. The configured `model_source` defaults to `local`: parsing will not fetch missing models
+implicitly, and may fail until the operator installs the selected models. Set an explicit remote
+source only after reviewing the provider and data/network policy. The user-operable checks are:
+
+```bash
+drillintel mineru validate --json
+# Explicit inference attempt against one deterministic synthetic PNG; still local-only:
+drillintel mineru validate --run-synthetic-ocr --json
+```
+
+The default command checks the local CLI runtime only; it does not inspect model files, make an HTTP
+request, download a model, upload a document, or run OCR. The optional synthetic command forces CLI,
+local models, Basic tier and ONNX small backend; if inference does not complete it reports failure
+without emitting OCR metrics. Successful CER/WER values apply only to the one fixture and are not a
+general OCR qualification. The parser's text is extraction evidence, not engineering validation or an
+automatic domain record. MinerU 4.1.7 is an optional external Python runtime; the PyPI metadata
+checked for that release lists Python >=3.11,<3.15. Recheck exact runtime requirements before use;
+model files and their terms are separate. Review the exact
+upstream [MinerU license](https://github.com/opendatalab/MinerU/blob/master/LICENSE.md), model terms,
+and runtime requirements for the intended deployment. This note is not a legal determination.
+
+Validate the effective configuration without connecting to services (JSON output is available):
+
+```bash
+drillintel config validate --json
+```
+
+The command applies the same defaults and environment overrides as startup, reports unknown keys,
+and returns a nonzero exit code for invalid configuration. It never prints secret values.
+
 Ingest a folder of documents into a workspace (this is the whole point of phase 0, so it
 is worth running once on your own files).  From a terminal, nothing else is required:
 
@@ -102,9 +178,72 @@ drillintel records summary --well A-3 --workspace /tmp/well-a3
 drillintel doctor --workspace /tmp/well-a3                # what is healthy, and what to run next
 ```
 
+### Workspace backup and restore
+
+This command creates a **database snapshot only**, not a full workspace or source backup. It
+snapshots the SQLite system-of-record database with SQLite's online backup API, records SHA-256
+hashes and the migration revision, and runs SQLite integrity and foreign-key checks against the
+snapshot. The destination must be new; existing files are never overwritten. Archives are **not
+encrypted** and contain sensitive data: store them accordingly. The database limit is 8 GiB, the
+archive overhead limit is 16 MiB, metadata is limited to 1 MiB, and an archive must contain exactly
+three regular members.
+
+```bash
+mkdir -p /secure/backups
+drillintel workspace backup --workspace /tmp/well-a3 \
+    --output /secure/backups/well-a3-2026-11-03.dibak
+```
+
+Restore is deliberately non-destructive: the target directory must not exist, and when the
+registry has a workspace identity row the target must be the exact original workspace path.
+Re-homing is refused because changing that identity would break workspace scoping and provenance.
+Only the SQLite database and `workspace.toml` are archived; source corpus files and the disposable
+search index are not. This is **not a complete workspace recovery**: separately protect only the
+source assets you are authorized to retain, using an independently approved process; this restore
+will not recover them. Restore verifies archive members, hashes, SQLite page integrity, foreign
+keys, Alembic revision, and workspace identity before it creates the target. A snapshot with failed
+health checks is preserved for investigation but cannot be restored as a usable workspace. Custom
+data-directory layouts are not qualified for this workflow.
+
+```bash
+# Run only after the original workspace path is absent; no existing directory is replaced.
+drillintel workspace restore /secure/backups/well-a3-2026-11-03.dibak /tmp/well-a3
+# Then restore the source corpus separately and inspect the workspace.
+drillintel doctor --workspace /tmp/well-a3
+```
+
+For workspace-owned files as well as the registry snapshot, use the separate **full workspace-owned-files**
+archive format. This includes eligible regular files under the workspace root (including configured
+corpus files) and a transaction-consistent SQLite snapshot. It excludes the rebuildable search index,
+runtime cache/logs, VCS/environment state, credentials, and transient files. Configured sources outside
+the workspace are reported, never followed or copied; URL user-info, query strings, and fragments are
+redacted in that report. Symlinks and special files in the included scope are rejected rather than
+followed. Files are SHA-256 checked, archives are unencrypted, and files up to 8 GiB / total included
+content up to 32 GiB are bounded. This scope is broader than `workspace backup`, but is still not a
+copy of external sources or every machine-level dependency.
+
+```bash
+drillintel workspace archive --workspace /tmp/well-a3 \
+    --output /secure/backups/well-a3-2026-11-04.diwa
+# Restore only to the exact recorded workspace root, after that path is absent.
+drillintel workspace restore-archive \
+    /secure/backups/well-a3-2026-11-04.diwa /tmp/well-a3
+```
+
+Restore checks the complete manifest, all member hashes, SQLite integrity/foreign keys, schema and
+workspace identity in a staging directory before atomically publishing the new workspace. Existing
+paths and symlink destinations are refused; re-homing is not supported. Preserve a separate copy of
+the original workspace before testing restore. Neither archive command constitutes a production
+backup policy, encryption, external-source retention approval, or physical Windows acceptance.
+
+`doctor` runs read-only SQLite integrity, foreign-key, and storage preflight checks on an existing
+database and repeats the preflight after creating or upgrading a database. On failure it stops before
+claiming domain health or running domain/search checks; it does not silently repair storage.
+Domain-level invariants and disposable-index drift are checked only after storage passes.
+
 ### Desktop Review Workbench (optional)
 
-The first desktop consumer is deliberately a read-only review surface. Install it only where a Qt
+The desktop consumer is an operator review surface with a governed action boundary. Install it only where a Qt
 workbench is wanted:
 
 ```bash
@@ -114,13 +253,12 @@ drillintel-ui --workspace /tmp/well-a3 --well A-3
 ```
 
 The workbench opens the existing `workspace.toml`, loads the registered well hierarchy through the
-existing repositories, and requests `DomainReviewRequest` values from `DomainReviewService`. The
-Current/History selector changes the service lifecycle request; it does not hide rows in the client.
-`Verify citations` is an explicit opt-in call to the existing citation auditor. Tables use Qt
-model/view adapters and presentation-only filters, while the review result remains authoritative for
-scope, provenance, missing values, conflicts, calculation status and plan/actual semantics.
-
-No UI state is persisted and no review action mutates the workspace. The default installation does
+existing repositories, and requests `DomainReviewRequest` values from `DomainReviewService` — the
+read-only authoritative review. The Current/History selector changes the service lifecycle request; it
+does not hide rows in the client. `Verify citations` is an explicit opt-in call to the existing
+citation auditor. Tables use Qt model/view adapters and presentation-only filters, while the review
+result remains authoritative for scope, provenance, missing values, conflicts, calculation status and
+plan/actual semantics. The distinct mutation boundary is `ReviewActionService` (`src/drilling_intelligence/review/actions.py`): the UI derives its permitted actions from `available_actions()`, submits an immutable `ReviewActionRequest` carrying the displayed `expected_status`/revision/scope/`updated_at` preconditions, and hands it to `ReviewActionWorker` to execute outside the GUI thread. On success the window reloads a fresh `DomainReview`; on failure the displayed state is unchanged and the domain error is shown. No UI state is persisted beyond the window. The default installation does
 not import Qt. On a host where Qt's native runtime libraries cannot load, `drillintel-ui` reports the
 missing runtime dependency and `pytest -m ui` skips with the preserved loader reason; the UI tests run
 offscreen on hosts with a working Qt installation. CI retries a workbench process only when the
@@ -138,9 +276,11 @@ budget is one 120s clock, not a fresh wait per poll (ADR-45). The real-thread pr
 shutdown deadline into a hang, and exit 4 remains a failed shutdown (ADR-46). A cleanup
 that reaches the deadline is not a success, including when the monitor thread has not
 yet been scheduled (ADR-47). The release
-image stays `ubuntu-24.04`. Ubuntu 26.04 is a required compatibility lane, not a silent
-move of `ubuntu-latest`, and CPython 3.14 on that image is not yet certified. Operator-facing errors redact prefixed and quoted credential assignments without
-discarding a connection host.
+image stays `ubuntu-24.04`. Ubuntu 26.04 is a separate required compatibility lane, not a silent
+move of `ubuntu-latest`; its Qt-enabled CPython 3.14 full suite, clean-install smoke, and identity-bound
+pytest report passed on SHA `b3163bfef511fc93bd0fb57972f0cd672ab6c66c` (run `41940002906`); its full-suite lane collected 2,776, passed 2,775, skipped 1, and had zero failures/errors. This is CI evidence for that lane, not physical Windows acceptance or a general release certification.
+Operator-facing errors redact prefixed and quoted credential assignments without discarding a
+connection host.
 
 `drillintel wells list` shows what is registered.  The same bootstrap through the Python API,
 for callers embedding the library rather than driving the CLI:
@@ -225,7 +365,7 @@ src/drilling_intelligence/
   review/         deterministic read-only per-well Domain Review contract and service
   intelligence/   timelines, field rollups, recurring patterns and their snapshots
   ingestion/      scanner, planner (incremental decisions), pipeline
-  integrations/   MinerU client (subprocess/HTTP), disabled by default
+  integrations/   optional MinerU client (subprocess/legacy JSON HTTP); heavy runtime stays external
 migrations/       Alembic chain; alembic.ini carries no URL by design
 tests/            unit, engineering (real files), integration (real database)
 docs/             DECISIONS.md - the ADRs the code cites
@@ -388,7 +528,9 @@ version does. Nothing in the projection is ever written back to the domain table
   duration and a computed one are kept apart by `duration_basis` so they cannot be averaged together.
 - **A workspace is the folder and its database, and nothing else may say otherwise.** One
   SQLite file under `.drillintel/database/` is the system of record for one workspace (ADR-0003).
-  Documents are identified by `(workspace_id, identity_path)`, the identity is attached where
+  SQLite is the only currently supported and qualified database backend; PostgreSQL is NOT QUALIFIED
+  and must not be used as a deployment target (ADR-0004). Documents are identified by
+  `(workspace_id, identity_path)`, the identity is attached where
   documents are written rather than where commands are parsed, and a workspace moved to a new path
   is the same workspace because the database travels with it. An explicit `workspace_id` is
   validated against that binding, never trusted over it.
@@ -400,9 +542,11 @@ version does. Nothing in the projection is ever written back to the domain table
 Proprietary: an internal engineering platform for the drilling team. No public
 distribution, no sublicense, and no warranty of fitness is offered; see the `license`
 field in `pyproject.toml`. Third-party components keep their own terms — notably MinerU,
-which is Apache-2.0 with additional conditions (attribution if it is ever offered to
-third parties as an online service), and is not vendored or required by this repository.
-`wellpathpy` (LGPL) is planned for a later phase behind a wrapper, per `docs/DECISIONS.md`.
+which is not vendored or required by this repository. Upstream MinerU 4.1.7 supplies an
+Apache-2.0 license text with additional conditions; review the exact upstream terms (including
+service attribution/commercial-use conditions) for the intended deployment before use. This
+repository's note is not legal advice. `wellpathpy` (LGPL) is planned for a later phase behind a
+wrapper, per `docs/DECISIONS.md`.
 
 ## Production ingestion & domain promotion
 
@@ -424,10 +568,13 @@ CASING_REPORT      -> casing
 CEMENT_REPORT      -> cement
 WELL_CONTROL       -> well_control   (V7.2)
 HSE                -> hse            (V7.2)
+LESSON_LEARNED     -> lesson_learned (V9.0)
 ```
 
-That is 11 named handlers across 13 `END_TO_END_CERTIFIED` classifications out of 26. The V2 wave
-shipped only the first four of these; the list above is the current state, not the V2 state.
+That is 12 named handlers across 14 `END_TO_END_CERTIFIED` classifications out of 26; 7 classes are
+`KNOWLEDGE_SUPPORTED` and 5 are `EXTRACT_ONLY`. These counts are the current taxonomy snapshot, not
+an expansion from MinerU, Intake, or the separate manual DDR-authoring workflow. See the preserved
+historical matrix in [`docs/DOCUMENT_DOMAIN_COVERAGE.md`](docs/DOCUMENT_DOMAIN_COVERAGE.md).
 
 No other classification is promoted merely because its file has a table, its filename contains a
 keyword, a search hit exists, or an enum/knowledge entity exists. Evidence-only classes remain

@@ -23,18 +23,20 @@ knowledge layer's content-addressed fact ids do.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Select, func, inspect, select
 from sqlalchemy.orm import Session
 
 from ..core.enums import (
+    NPT_LIFECYCLE_TRANSITIONS,
     CauseStatus,
     ConfirmationStatus,
     DocumentClassification,
     KnowledgeOrigin,
     KnowledgeRelationType,
+    NptLifecycleStatus,
     RecordState,
 )
 from ..core.errors import ValidationError
@@ -57,6 +59,8 @@ from ..database.models import (
     BhaComponent,
     BhaReport,
     BitRecord,
+    CasingRun,
+    CementJob,
     DdrReport,
     Document,
     DocumentVersion,
@@ -64,6 +68,7 @@ from ..database.models import (
     HseIncident,
     MudMeasurement,
     MudReport,
+    NptLifecycleEvent,
     NptRecord,
     ProblemDefinition,
     ProblemOccurrence,
@@ -596,6 +601,114 @@ class OperationsRepository:
         )
         return list(self.session.execute(statement.limit(limit)).scalars())
 
+    def list_casing_runs(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: object = None,
+        until: object = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+    ) -> list[CasingRun]:
+        """Casing runs, newest first, one row per run the source labelled."""
+        return self._list_source_versioned(
+            CasingRun,
+            CasingRun.run_date,
+            well_id=well_id,
+            field_id=field_id,
+            project_id=project_id,
+            since=since,
+            until=until,
+            status=status,
+            current_only=current_only,
+            order_by=(CasingRun.run_date.desc(),),
+            limit=limit,
+        )
+
+    def list_cement_jobs(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: object = None,
+        until: object = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+    ) -> list[CementJob]:
+        """Cement jobs, newest first, one row per job the source labelled."""
+        return self._list_source_versioned(
+            CementJob,
+            CementJob.job_date,
+            well_id=well_id,
+            field_id=field_id,
+            project_id=project_id,
+            since=since,
+            until=until,
+            status=status,
+            current_only=current_only,
+            order_by=(CementJob.job_date.desc(),),
+            limit=limit,
+        )
+
+    def list_well_control_events(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: object = None,
+        until: object = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+    ) -> list[WellControlEvent]:
+        """Well-control events, newest first."""
+        return self._list_source_versioned(
+            WellControlEvent,
+            WellControlEvent.occurred_at,
+            well_id=well_id,
+            field_id=field_id,
+            project_id=project_id,
+            since=since,
+            until=until,
+            status=status,
+            current_only=current_only,
+            order_by=(WellControlEvent.occurred_at.desc(),),
+            limit=limit,
+        )
+
+    def list_hse_incidents(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: object = None,
+        until: object = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+    ) -> list[HseIncident]:
+        """HSE incidents, newest first."""
+        return self._list_source_versioned(
+            HseIncident,
+            HseIncident.occurred_at,
+            well_id=well_id,
+            field_id=field_id,
+            project_id=project_id,
+            since=since,
+            until=until,
+            status=status,
+            current_only=current_only,
+            order_by=(HseIncident.occurred_at.desc(),),
+            limit=limit,
+        )
+
     # -- operations -----------------------------------------------------------
     def record_operation(
         self,
@@ -860,6 +973,7 @@ class OperationsRepository:
         duration_hours: float | None = None,
         duration_text: str = "",
         duration_basis: str = "STATED",
+        lifecycle_status: NptLifecycleStatus | str = NptLifecycleStatus.UNKNOWN,
         cause: str = "",
         immediate_cause: str = "",
         immediate_cause_status: str = "",
@@ -908,6 +1022,14 @@ class OperationsRepository:
             raise ValidationError(
                 f"duration_basis {basis!r} is not a basis",
                 allowed=sorted(_DURATION_BASES),
+            )
+        lifecycle = NptLifecycleStatus.parse(
+            str(getattr(lifecycle_status, "value", lifecycle_status) or "UNKNOWN").strip().upper()
+        )
+        if lifecycle is None:
+            raise ValidationError(
+                f"lifecycle_status {lifecycle_status!r} is not an NPT event lifecycle state",
+                allowed=[state.value for state in NptLifecycleStatus],
             )
         if measured is None and start and end:
             if end < start:
@@ -959,6 +1081,7 @@ class OperationsRepository:
             service_company_id=service_company_id or None,
             equipment_item_id=equipment_item_id or None,
             status=str(getattr(status, "value", status)),
+            lifecycle_status=lifecycle.value,
             confidence=None if confidence is None else float(confidence),
             provenance=[dict(item) for item in provenance or ()],
             origin=str(getattr(origin, "value", origin)),
@@ -986,6 +1109,88 @@ class OperationsRepository:
             )
         return row
 
+    def transition_npt_lifecycle(
+        self,
+        record_id: str,
+        new_status: NptLifecycleStatus | str,
+        *,
+        expected_status: NptLifecycleStatus | str,
+        actor: str,
+        reason: str,
+    ) -> tuple[NptRecord, NptLifecycleEvent]:
+        """Write one explicit, attributed lifecycle transition with an optimistic state guard."""
+        row = self.session.get(NptRecord, str(record_id))
+        if row is None:
+            raise ValidationError("no such NPT record", npt_record_id=record_id)
+        current = NptLifecycleStatus.parse(str(row.lifecycle_status or "").strip().upper())
+        expected = NptLifecycleStatus.parse(str(expected_status or "").strip().upper())
+        target = NptLifecycleStatus.parse(str(new_status or "").strip().upper())
+        allowed_values = [state.value for state in NptLifecycleStatus]
+        if current is None or expected is None or target is None:
+            raise ValidationError("NPT lifecycle state is invalid", allowed=allowed_values)
+        if current is not expected:
+            raise ValidationError(
+                "NPT lifecycle changed since it was loaded; refresh before retrying",
+                expected=expected.value,
+                current=current.value,
+                npt_record_id=row.id,
+            )
+        actor_value = str(actor or "").strip()
+        reason_value = str(reason or "").strip()
+        if not actor_value or not reason_value:
+            raise ValidationError(
+                "an NPT lifecycle transition requires an actor and a reason",
+                hint="supply both actor attribution and the operational basis for the change",
+            )
+        if target not in NPT_LIFECYCLE_TRANSITIONS[current]:
+            raise ValidationError(
+                f"illegal NPT lifecycle transition {current.value} -> {target.value}",
+                current=current.value,
+                target=target.value,
+                allowed=[value.value for value in NPT_LIFECYCLE_TRANSITIONS[current]],
+            )
+        # Preserve causal order in the event timestamps even on hosts whose wall clock has
+        # coarser resolution than the time between consecutive transitions. SQLite-backed
+        # workspaces read timezone-aware values back as naive datetimes, so normalize before
+        # comparing; the one-microsecond adjustment is an ordering tie-break, not a new event.
+        latest_event_at = self.session.execute(
+            select(func.max(NptLifecycleEvent.created_at)).where(
+                NptLifecycleEvent.npt_record_id == row.id
+            )
+        ).scalar_one_or_none()
+        event_time = datetime.now(UTC)
+        if latest_event_at is not None:
+            if latest_event_at.tzinfo is None:
+                latest_event_at = latest_event_at.replace(tzinfo=UTC)
+            if event_time <= latest_event_at:
+                event_time = latest_event_at + timedelta(microseconds=1)
+        event_row = NptLifecycleEvent(
+            id=new_id("nptlife"),
+            npt_record_id=row.id,
+            from_status=current.value,
+            to_status=target.value,
+            actor=actor_value,
+            reason=reason_value,
+            created_at=event_time,
+        )
+        self.session.add(event_row)
+        # The database trigger requires the immutable event to exist before the state update.
+        self.session.flush()
+        row.lifecycle_status = target.value
+        row.lifecycle_event_id = event_row.id
+        self.session.flush()
+        return row, event_row
+
+    def npt_lifecycle_history(self, record_id: str) -> list[NptLifecycleEvent]:
+        if self.session.get(NptRecord, str(record_id)) is None:
+            raise ValidationError("no such NPT record", npt_record_id=record_id)
+        statement = (
+            select(NptLifecycleEvent)
+            .where(NptLifecycleEvent.npt_record_id == str(record_id))
+            .order_by(NptLifecycleEvent.created_at, NptLifecycleEvent.id)
+        )
+        return list(self.session.execute(statement).scalars())
+
     def list_npt(
         self,
         *,
@@ -997,10 +1202,20 @@ class OperationsRepository:
         operation_id: str = "",
         status: str = "",
         root_cause_status: str = "",
+        lifecycle_status: str = "",
         since: object = None,
         until: object = None,
         limit: int = 500,
     ) -> list[NptRecord]:
+        lifecycle_filter = ""
+        if lifecycle_status:
+            lifecycle = NptLifecycleStatus.parse(str(lifecycle_status).strip().upper())
+            if lifecycle is None:
+                raise ValidationError(
+                    f"lifecycle_status {lifecycle_status!r} is not an NPT event lifecycle state",
+                    allowed=[state.value for state in NptLifecycleStatus],
+                )
+            lifecycle_filter = lifecycle.value
         statement: Select = self._scope_statement(
             select(NptRecord),
             NptRecord,
@@ -1015,6 +1230,7 @@ class OperationsRepository:
             (NptRecord.operation_id, operation_id),
             (NptRecord.status, status),
             (NptRecord.root_cause_status, root_cause_status),
+            (NptRecord.lifecycle_status, lifecycle_filter),
         ):
             if value:
                 statement = statement.where(column == str(value))

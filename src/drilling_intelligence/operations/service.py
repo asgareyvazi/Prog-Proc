@@ -234,6 +234,7 @@ class OperationalService:
         since: Any = None,
         until: Any = None,
         status: str = "",
+        lifecycle_status: str = "",
         limit: int = 200,
         session: Session | None = None,
     ) -> list[NptRecord]:
@@ -246,8 +247,57 @@ class OperationalService:
                 since=since,
                 until=until,
                 status=status,
+                lifecycle_status=lifecycle_status,
                 limit=limit,
             )
+
+    def transition_npt_lifecycle(
+        self,
+        npt_record_id: str,
+        new_status: str,
+        *,
+        expected_status: str,
+        actor: str,
+        reason: str,
+        session: Session | None = None,
+    ) -> dict[str, Any]:
+        """Transition the operational overlay, leaving source confirmation untouched."""
+        with self._session(session) as active:
+            row, event_row = OperationsRepository(active).transition_npt_lifecycle(
+                npt_record_id,
+                new_status,
+                expected_status=expected_status,
+                actor=actor,
+                reason=reason,
+            )
+            return {
+                "npt_record_id": row.id,
+                "status": row.status,
+                "lifecycle_status": row.lifecycle_status,
+                "event_id": event_row.id,
+                "from_status": event_row.from_status,
+                "to_status": event_row.to_status,
+                "actor": event_row.actor,
+                "reason": event_row.reason,
+                "created_at": event_row.created_at.isoformat() if event_row.created_at else None,
+            }
+
+    def npt_lifecycle_history(
+        self, npt_record_id: str, *, session: Session | None = None
+    ) -> list[dict[str, Any]]:
+        with self._session(session) as active:
+            rows = OperationsRepository(active).npt_lifecycle_history(npt_record_id)
+            return [
+                {
+                    "id": row.id,
+                    "from_status": row.from_status,
+                    "to_status": row.to_status,
+                    "actor": row.actor,
+                    "reason": row.reason,
+                    "created_at": row.created_at.isoformat() if row.created_at else None,
+                }
+                for row in rows
+            ]
 
     def list_events(
         self,
@@ -377,6 +427,106 @@ class OperationalService:
     ) -> list[BitRecord]:
         with self._session(session) as active:
             return OperationsRepository(active).list_bit_records(
+                well_id=well_id,
+                field_id=field_id,
+                project_id=project_id,
+                since=since,
+                until=until,
+                status=status,
+                current_only=current_only,
+                limit=limit,
+            )
+
+    def list_casing_runs(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: Any = None,
+        until: Any = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+        session: Session | None = None,
+    ) -> list[Any]:
+        with self._session(session) as active:
+            return OperationsRepository(active).list_casing_runs(
+                well_id=well_id,
+                field_id=field_id,
+                project_id=project_id,
+                since=since,
+                until=until,
+                status=status,
+                current_only=current_only,
+                limit=limit,
+            )
+
+    def list_cement_jobs(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: Any = None,
+        until: Any = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+        session: Session | None = None,
+    ) -> list[Any]:
+        with self._session(session) as active:
+            return OperationsRepository(active).list_cement_jobs(
+                well_id=well_id,
+                field_id=field_id,
+                project_id=project_id,
+                since=since,
+                until=until,
+                status=status,
+                current_only=current_only,
+                limit=limit,
+            )
+
+    def list_well_control_events(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: Any = None,
+        until: Any = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+        session: Session | None = None,
+    ) -> list[Any]:
+        with self._session(session) as active:
+            return OperationsRepository(active).list_well_control_events(
+                well_id=well_id,
+                field_id=field_id,
+                project_id=project_id,
+                since=since,
+                until=until,
+                status=status,
+                current_only=current_only,
+                limit=limit,
+            )
+
+    def list_hse_incidents(
+        self,
+        *,
+        well_id: str = "",
+        field_id: str = "",
+        project_id: str = "",
+        since: Any = None,
+        until: Any = None,
+        status: str = "",
+        current_only: bool = False,
+        limit: int = 200,
+        session: Session | None = None,
+    ) -> list[Any]:
+        with self._session(session) as active:
+            return OperationsRepository(active).list_hse_incidents(
                 well_id=well_id,
                 field_id=field_id,
                 project_id=project_id,
