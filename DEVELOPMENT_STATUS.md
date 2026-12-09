@@ -17,41 +17,49 @@ Confirmed v1 decisions:
 
 ## Current baseline
 
-Latest audited branch: `arena/5957b76d-prog-proc`
-Latest audited SHA: `8db5e2b8eeaeba080d19db52a7ec6f5662888431`
+Base branch: `arena/5957b76d-prog-proc`
+Phase 0 merge SHA (PR #4): `29ff61b27f391a64b09e44047e55535fade837cc`
 
-Phase 0 CI lane from PR #3 added `.github/workflows/prog-proc-windows.yml`, a focused Windows CI job using:
+Phase 0 CI lane from PR #3 added `.github/workflows/prog-proc-windows.yml`, a focused Windows CI job using `windows-latest`, Python 3.11, real PySide6 with `QT_QPA_PLATFORM=offscreen`, the existing `dev` and `ui` extras with repository constraints, the repository test runner and artifact upload.
 
-- `windows-latest`;
-- Python 3.11;
-- real PySide6 with `QT_QPA_PLATFORM=offscreen`;
-- the existing `dev` and `ui` extras with repository constraints;
-- the repository test runner and artifact upload.
-
-The new Windows Python 3.11 Qt offscreen lane succeeded on the PR #3 check surface. A broader historical check surface still showed a pre-existing Ubuntu 26.04 Qt shard-evidence reconciliation failure. That failure is recorded as baseline debt; it is not a reason to stop follow-up phases, and it is not allowed to mask new failures introduced by future PRs.
+Baseline debt: a pre-existing Ubuntu 26.04 Qt shard-evidence reconciliation failure. It is never a reason to stop a phase, and it must not mask new failures introduced by later PRs.
 
 ## Phase 0 audit result
 
-The detailed audit is recorded in `docs/PHASE0_PRODUCTION_READINESS_AUDIT.md`.
+The detailed audit is recorded in `docs/PHASE0_PRODUCTION_READINESS_AUDIT.md` (PR #4). PR #5 was a duplicate audit of the same file and is superseded by PR #4.
 
-Summary:
+## Phase 1 — product identity (this PR)
 
-- Usable foundations exist for SQLite persistence, Program/Procedure records, provenance, templates, authoring pages and export.
-- The product is not release-ready because identity, launcher, default UI shell, end-to-end authoring workflow, export acceptance, and Windows installer packaging are incomplete.
-- DDR/NPT/mud/trajectory/full engineering-design functionality must remain frozen and hidden from the default Prog-Proc v1 shell until the owner explicitly approves separate work.
+Branch: `feat/phase1-product-identity`
+
+Delivered:
+
+- `src/drilling_intelligence/ui/product_identity.py`: single source of truth for the public name, display name, description and desktop command.
+- `src/drilling_intelligence/ui/app.py`: launcher prog `prog-proc`, Prog-Proc description, Prog-Proc error text, Qt application/display/organization name and main window title.
+- `pyproject.toml`: new `prog-proc` console script; `drillintel-ui` kept as a compatibility alias pointing at the same function; description, authors and keywords now describe Prog-Proc (removed `digital-twin`, `knowledge-graph`, `rag`).
+- `docs/PRODUCT_OVERVIEW.md`: v1 product boundary and compatibility policy.
+- `tests/unit/test_prog_proc_product_identity.py`: launcher parser, Qt-free import, entry-point alias and metadata contract.
+
+Deliberately not changed in Phase 1:
+
+- Distribution name `drilling-intelligence` and import package `drilling_intelligence` (renaming touches every import, constraint file, migration lookup and CI script; deferred to a dedicated PR with owner approval).
+- Headless `drillintel` CLI and its snapshot `tests/snapshots/cli_surface.txt`.
+- Dependencies and Python version policy.
+- No code deleted.
 
 ## Active delivery chain
 
-1. Done — add focused Windows CI lane using `windows-latest`, Python 3.11, and real PySide6 running with the `offscreen` Qt platform plugin.
-2. Done — record baseline CI status and audit current production readiness.
-3. Next — product identity and launcher: add user-facing Prog-Proc identity without renaming the internal package.
-4. Next — focused desktop shell: expose only Program/Procedure authoring, source import, templates, export, audit/provenance.
-5. Next — harden Program authoring lifecycle.
-6. Next — harden Procedure authoring lifecycle.
-7. Next — expand standard generic templates and import workflow.
-8. Next — harden DOCX/PDF export.
-9. Next — build Windows 10/11 64-bit EXE installer.
-10. Next — release-candidate smoke testing on a clean Windows machine.
+1. Done — focused Windows CI lane (PR #3).
+2. Done — baseline and production-readiness audit (PR #4).
+3. In review — Phase 1 product identity and launcher.
+4. Next — Phase 2 focused desktop shell: default navigation exposes only Program/Procedure authoring, sources, templates, export, audit/provenance; out-of-scope pages hidden behind a legacy flag, not deleted.
+5. Next — Phase 3 Program authoring lifecycle hardening.
+6. Next — Phase 4 Procedure authoring lifecycle hardening.
+7. Next — Phase 5 standard generic English templates and import workflow.
+8. Next — Phase 6 DOCX/PDF export hardening.
+9. Next — Phase 7 program-only engineering module boundary.
+10. Next — Phase 8 Windows 10/11 x64 EXE installer.
+11. Next — Phase 9 release candidate on a clean Windows machine.
 
 ## Scope controls
 
@@ -75,14 +83,11 @@ Current out-of-scope areas:
 
 ## Next PR target
 
-Next branch: `identity/prog-proc-launcher`
-
-Goal: make the user-facing product clearly Prog-Proc while keeping the internal Python package name stable for now.
+Branch: `feat/phase2-focused-shell`
 
 Required changes:
 
-- add a `prog-proc-ui` launcher;
-- update app title, help text, error messages and README to Prog-Proc;
-- keep `drillintel-ui` only as compatibility if tests still require it;
-- do not rename `src/drilling_intelligence` in this PR;
-- add tests for launcher parser and identity strings.
+- define the Prog-Proc page allow-list in one module;
+- the default `MainWindow` navigation shows only the allow-listed pages;
+- out-of-scope pages are still constructed only when a legacy flag/environment variable is set, so existing tests keep their coverage;
+- offscreen UI test that the default shell has no DDR, NPT, Mud, Trajectory, Survey or Engineering Design entry.
