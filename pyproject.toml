@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "drilling-intelligence"
 version = "0.0.2a0"
-description = "Drilling Intelligence & Knowledge Platform - well-centric document, knowledge and deterministic engineering intelligence (local-first)."
+description = "Prog-Proc - local-first Windows desktop authoring for drilling programs and operational procedures."
 readme = "README.md"
 requires-python = ">=3.11"
 # The product target runtime is CPython 3.14 (see docs/DECISIONS.md ADR-0002).
@@ -13,15 +13,16 @@ requires-python = ">=3.11"
 # developer machines and CI images that do not yet ship 3.14. Code must not use
 # syntax/stdlib features newer than the floor.
 license = "LicenseRef-Proprietary"
-authors = [{ name = "Drilling Intelligence Platform Team" }]
+authors = [{ name = "Prog-Proc Team" }]
 keywords = [
     "drilling",
+    "drilling-program",
+    "operational-procedures",
     "well-planning",
-    "digital-twin",
-    "document-intelligence",
-    "knowledge-graph",
-    "rag",
-    "engineering-calculations",
+    "document-control",
+    "provenance",
+    "revision-control",
+    "sqlite",
 ]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
@@ -42,21 +43,20 @@ dependencies = [
     # Persistence (ADR-0003 / ADR-0004)
     "SQLAlchemy>=2.0.30,<3.0",
     "alembic>=1.13,<2.0",
-    # Document intelligence (ADR-0006): PyMuPDF for text PDFs, openpyxl for workbooks,
-    # python-docx for Word.  No OCR engine: MinerU stays an optional external command
-    # behind an adapter (docs/DECISIONS.md ADR-0006).
+    # Document extraction (ADR-0006): PyMuPDF for text PDFs, openpyxl for workbooks,
+    # python-docx for Word. No OCR engine is bundled in Prog-Proc v1.
     "PyMuPDF>=1.24,<2.0",
     "openpyxl>=3.1,<4.0",
     "python-docx>=1.1,<2.0",
-    # HTTP transport for the optional MinerU probe and the Ollama adapter (ADR-0005).
-    # Nothing here imports Ollama's or OpenAI's client library.
+    # HTTP transport is retained for existing optional adapters and diagnostics; it is not
+    # a Prog-Proc v1 AI feature and must not be exposed in the desktop product surface.
     "httpx>=0.27,<1.0",
 ]
 
 [project.optional-dependencies]
 # Optional desktop runtime.  The default/headless installation never imports or installs Qt;
-# ``drillintel-ui`` loads the toolkit lazily and reports a friendly host-runtime error when Qt
-# cannot initialize.
+# ``prog-proc`` loads the toolkit lazily and reports a friendly host-runtime error when Qt
+# cannot initialize. ``drillintel-ui`` remains as a compatibility alias during the transition.
 ui = ["PySide6-Essentials>=6.6,<7.0"]
 dev = [
     "pytest>=8.0",
@@ -76,12 +76,12 @@ dev = [
 ]
 
 [project.scripts]
-# One command, and it exists: `drillintel` is drilling_intelligence.cli (version, workspace,
-# wells, ingest, intake, ddr, search, evidence, index, knowledge, doctor, timeline, records, fields,
-# patterns, lessons). The DDR command is a thin adapter over the approved manual-authoring and
-# governed-review services. The optional desktop command is a thin lazy Qt launcher; it is present
-# only because the read-only Review Workbench is implemented and audited as a real application.
+# `prog-proc` is the supported desktop launcher for the standalone Prog-Proc Windows app.
+# `drillintel-ui` is kept as a compatibility alias until all packaging and operator scripts
+# have migrated. The historical headless `drillintel` CLI is kept for existing test and data
+# preparation workflows; it is not the Windows end-user surface for Prog-Proc v1.
 drillintel = "drilling_intelligence.cli:main"
+prog-proc = "drilling_intelligence.ui.app:main"
 drillintel-ui = "drilling_intelligence.ui.app:main"
 
 [tool.setuptools]
