@@ -13,6 +13,7 @@ from collections.abc import Sequence
 
 from .product_identity import (
     DESKTOP_COMMAND,
+    LEGACY_SETTINGS_APPLICATION_NAME,
     ORGANIZATION_NAME,
     PRODUCT_DESCRIPTION,
     PRODUCT_DISPLAY_NAME,
@@ -48,7 +49,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     app = create_application([DESKTOP_COMMAND, *(argv or sys.argv[1:])])
-    app.setApplicationName(PRODUCT_NAME)
+    # applicationName is the QSettings namespace: keep the historical value so existing
+    # workstation settings survive the rebrand. The visible brand is the display name.
+    app.setApplicationName(LEGACY_SETTINGS_APPLICATION_NAME)
     app.setApplicationDisplayName(PRODUCT_DISPLAY_NAME)
     app.setOrganizationName(ORGANIZATION_NAME)
     # Phase 3: the Program Builder readiness guard must be installed before any page is built,
