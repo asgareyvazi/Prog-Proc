@@ -19,11 +19,10 @@ for field use. See `docs/PRODUCT_OVERVIEW.md` and `docs/PRODUCT_CAPABILITY.md` f
 
 ## Phase 0 baseline
 
-The Phase 0 identity/readiness audit and focused Windows workflow are historical baseline material.
-Their paths are absent from this worktree and were not restored or modified as part of Phase 1.
-Historical audit/CI references are not qualification of later changes. A Windows Qt workflow is one
-test lane, not physical Windows workstation acceptance. Any Qt coverage or CI result must be reported
-with its exact tested SHA and actual collected/passed/failed/error/skipped/xfail/xpass totals.
+The Phase 0 identity/readiness audit and focused Windows workflow are historical baseline material;
+their results do not qualify later changes. A Windows Qt workflow is one test lane, not physical
+Windows workstation acceptance. Any Qt coverage or CI result must be reported with its exact tested
+SHA and actual collected/passed/failed/error/skipped/xfail/xpass totals.
 
 ## Active delivery chain
 
