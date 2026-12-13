@@ -79,7 +79,7 @@ def test_app_main_success_with_mocked_qt():
             assert kwargs["startup_workspace"] == "ws"
             assert kwargs["startup_well"] == "W2"
             assert kwargs["config_path"] == "cfg.toml"
-            mock_app.setApplicationName.assert_called_once_with("Prog-Proc Review Workbench")
+            mock_app.setApplicationName.assert_called_once_with("Prog-Proc")
             mock_window.show.assert_called_once()
             mock_app.exec.assert_called_once()
             mock_shutdown.assert_called_once_with(mock_app, 0)

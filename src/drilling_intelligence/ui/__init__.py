@@ -1,7 +1,7 @@
-"""Optional desktop Review Workbench.
+"""Optional Qt desktop entry points for Prog-Proc.
 
-The package is intentionally import-light: importing the headless platform does not import Qt.
-Use the ``drillintel-ui`` entry point after installing the ``ui`` extra.
+The supported command is ``prog-proc-ui``. ``prog-proc`` and ``drillintel-ui`` remain
+compatibility aliases. Importing the headless package does not import Qt.
 """
 
 __all__: list[str] = []

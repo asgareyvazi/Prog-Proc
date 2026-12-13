@@ -1,14 +1,15 @@
-# Drilling Intelligence & Knowledge Platform
+# Prog-Proc
 
-A local-first, well-centric workbench for drilling documents: it reads the PDFs,
-workbooks, Word reports and CSV logs a project actually accumulates, keeps every
-extracted number tied to the exact place it came from, classifies and versions the
-files as they change, and answers questions with citations rather than guesses.
+Prog-Proc is a local-first desktop product for authoring drilling programs and operational
+procedures. Its system of record is a local SQLite workspace, with document versions, source
+provenance and audit history supporting reviewable authoring. The Python distribution keeps its
+historical name, `drilling-intelligence`, for compatibility; the public desktop identity is
+**Prog-Proc**.
 
-The premise is narrow on purpose. An engineering decision needs a *source*: not "the
-summary says the mud weight is 10.2 ppg" but "cell B9 of the Summary sheet in
-`mud_report_well-a3.xlsx`, revision 3, approved, which supersedes revision 2". Every
-part of this repository serves that sentence.
+The product is Pre-Alpha. See [`docs/PRODUCT_OVERVIEW.md`](docs/PRODUCT_OVERVIEW.md) for the
+intended first-version scope, currently implemented and verified behavior, open qualification gates,
+and future delivery milestones. A listed feature or domain model is not, by itself, a released or
+qualified workflow.
 
 ## Status
 
@@ -241,15 +242,14 @@ database and repeats the preflight after creating or upgrading a database. On fa
 claiming domain health or running domain/search checks; it does not silently repair storage.
 Domain-level invariants and disposable-index drift are checked only after storage passes.
 
-### Desktop Review Workbench (optional)
+### Prog-Proc Desktop Workbench (optional)
 
-The desktop consumer is an operator review surface with a governed action boundary. Install it only where a Qt
-workbench is wanted:
+The current desktop consumer is an operator review surface with a governed action boundary; it is not yet a complete Program/Procedure authoring product. Install it only where a Qt workbench is wanted:
 
 ```bash
 .venv/bin/pip install -e ".[ui]"
 # Open an existing workspace; --well accepts the registered well id or name.
-drillintel-ui --workspace /tmp/well-a3 --well A-3
+prog-proc-ui --workspace /tmp/well-a3 --well A-3
 ```
 
 The workbench opens the existing `workspace.toml`, loads the registered well hierarchy through the
@@ -259,8 +259,10 @@ does not hide rows in the client. `Verify citations` is an explicit opt-in call 
 citation auditor. Tables use Qt model/view adapters and presentation-only filters, while the review
 result remains authoritative for scope, provenance, missing values, conflicts, calculation status and
 plan/actual semantics. The distinct mutation boundary is `ReviewActionService` (`src/drilling_intelligence/review/actions.py`): the UI derives its permitted actions from `available_actions()`, submits an immutable `ReviewActionRequest` carrying the displayed `expected_status`/revision/scope/`updated_at` preconditions, and hands it to `ReviewActionWorker` to execute outside the GUI thread. On success the window reloads a fresh `DomainReview`; on failure the displayed state is unchanged and the domain error is shown. No UI state is persisted beyond the window. The default installation does
-not import Qt. On a host where Qt's native runtime libraries cannot load, `drillintel-ui` reports the
-missing runtime dependency and `pytest -m ui` skips with the preserved loader reason; the UI tests run
+not import Qt. On a host where Qt's native runtime libraries cannot load, `prog-proc-ui` reports an
+actionable optional-UI installation diagnostic and exits with code 2; `prog-proc` and historical
+`drillintel-ui` are compatibility aliases for the same launcher and primary parser identity.
+`pytest -m ui` skips with the preserved loader reason; the UI tests run
 offscreen on hosts with a working Qt installation. CI retries a workbench process only when the
 attempt log carries the recorded Qt/glibc abort signature and no assertion or collection failure;
 both attempt logs are kept, collection must account for every declared test, and the attempt-log

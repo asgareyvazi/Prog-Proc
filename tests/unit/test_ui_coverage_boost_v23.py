@@ -724,7 +724,7 @@ def test_app_build_parser_and_main_pure_v23():
     from drilling_intelligence.ui.app import build_parser
 
     parser = build_parser()
-    assert parser.prog == "drillintel-ui"
+    assert parser.prog == "prog-proc-ui"
     ns = parser.parse_args(["--workspace", "ws", "--well", "W1", "--config", "cfg"])
     assert ns.workspace == "ws"
     assert ns.well == "W1"

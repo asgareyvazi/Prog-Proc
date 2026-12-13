@@ -1,88 +1,66 @@
 # Prog-Proc Development Status
 
-Last updated: 2026-12-09
+Last updated: 2026-10-20
 
 ## Product direction
 
-Prog-Proc is an independent, local-first Windows desktop product for authoring drilling programs and operational procedures. Its system of record is local SQLite. The retained foundations are document/version records, provenance, audit trail, document extraction, and the existing Program/Procedure data model.
+Prog-Proc is an independent, local-first product intended for authoring drilling programs and
+operational procedures. Its system of record is local SQLite. The Python package and distribution
+retain the historical `drilling-intelligence` name for compatibility.
 
-Work on DDR, NPT cycles, real-time monitoring, AI assistance, and engineering calculations not required to author a drilling program is paused. Existing code in those areas has not been removed.
+Intended V1 includes Program/Procedure authoring, source import and review, generic starting
+templates, controlled export, and provenance/audit visibility. This statement describes direction,
+not a claim that every workflow is implemented or qualified. Windows 10/11 64-bit EXE installation
+is a future milestone; no installer is claimed as shipped or accepted.
 
-Confirmed v1 decisions:
+Work outside this product scope may remain in the repository. The existence of a page, service,
+record type or calculation does not mean it belongs in the intended default V1 shell or is qualified
+for field use. See `docs/PRODUCT_OVERVIEW.md` and `docs/PRODUCT_CAPABILITY.md` for the distinction.
 
-- User interface language: English.
-- Output document language: English.
-- Delivery format: Windows 10/11 64-bit EXE installer.
-- Initial template source: standard generic drilling program/procedure templates. Company examples will be added later.
+## Phase 0 baseline
 
-## Current baseline
-
-Latest audited branch: `arena/5957b76d-prog-proc`
-Latest audited SHA: `8db5e2b8eeaeba080d19db52a7ec6f5662888431`
-
-Phase 0 CI lane from PR #3 added `.github/workflows/prog-proc-windows.yml`, a focused Windows CI job using:
-
-- `windows-latest`;
-- Python 3.11;
-- real PySide6 with `QT_QPA_PLATFORM=offscreen`;
-- the existing `dev` and `ui` extras with repository constraints;
-- the repository test runner and artifact upload.
-
-The new Windows Python 3.11 Qt offscreen lane succeeded on the PR #3 check surface. A broader historical check surface still showed a pre-existing Ubuntu 26.04 Qt shard-evidence reconciliation failure. That failure is recorded as baseline debt; it is not a reason to stop follow-up phases, and it is not allowed to mask new failures introduced by future PRs.
-
-## Phase 0 audit result
-
-The detailed audit is recorded in `docs/PHASE0_PRODUCTION_READINESS_AUDIT.md`.
-
-Summary:
-
-- Usable foundations exist for SQLite persistence, Program/Procedure records, provenance, templates, authoring pages and export.
-- The product is not release-ready because identity, launcher, default UI shell, end-to-end authoring workflow, export acceptance, and Windows installer packaging are incomplete.
-- DDR/NPT/mud/trajectory/full engineering-design functionality must remain frozen and hidden from the default Prog-Proc v1 shell until the owner explicitly approves separate work.
+The Phase 0 identity/readiness audit and focused Windows workflow are historical baseline material.
+Their paths are absent from this worktree and were not restored or modified as part of Phase 1.
+Historical audit/CI references are not qualification of later changes. A Windows Qt workflow is one
+test lane, not physical Windows workstation acceptance. Any Qt coverage or CI result must be reported
+with its exact tested SHA and actual collected/passed/failed/error/skipped/xfail/xpass totals.
 
 ## Active delivery chain
 
-1. Done — add focused Windows CI lane using `windows-latest`, Python 3.11, and real PySide6 running with the `offscreen` Qt platform plugin.
-2. Done — record baseline CI status and audit current production readiness.
-3. Next — product identity and launcher: add user-facing Prog-Proc identity without renaming the internal package.
-4. Next — focused desktop shell: expose only Program/Procedure authoring, source import, templates, export, audit/provenance.
-5. Next — harden Program authoring lifecycle.
-6. Next — harden Procedure authoring lifecycle.
-7. Next — expand standard generic templates and import workflow.
-8. Next — harden DOCX/PDF export.
-9. Next — build Windows 10/11 64-bit EXE installer.
-10. Next — release-candidate smoke testing on a clean Windows machine.
+1. Phase 0 Windows Qt CI and readiness baseline — historical work; see the audit and its
+   SHA-specific evidence.
+2. Phase 1 product identity and launcher — active on the authorized integration branch
+   `arena/5957b76d-prog-proc`; final verification and exact-SHA CI evidence remain pending until
+   recorded by the delivery report.
+3. Focused desktop shell for approved Program/Procedure workflows.
+4. Program authoring, Procedure authoring, generic templates, and controlled DOCX/PDF export
+   milestones, each with separate acceptance evidence.
+5. Windows 10/11 64-bit EXE installer and clean-machine release-candidate acceptance.
 
-## Scope controls
+## Phase 1 scope
 
-Global rules for every PR:
+- Public product and Qt identity: `Prog-Proc`; Qt organization: `Prog-Proc`.
+- Primary desktop command: `prog-proc-ui`; compatibility aliases: `prog-proc` and
+  `drillintel-ui`. Each routes to the same lazy launcher and parser identity is always
+  `prog-proc-ui`.
+- Preserve the historical Python package/distribution, lazy Qt imports, workspace/well/config
+  arguments, and production Qt shutdown lifecycle. Missing Qt must give a usable installation hint,
+  exit 2, and no traceback.
+- Verify installed wheel and sdist entry points and actual command behavior. Report tests, CI,
+  skips, failures, and exact SHAs without treating skips as passes.
+- Present public product direction and separate intended, implemented/verified, unqualified, and
+  future capabilities. Installer remains future work.
 
-- Do not commit directly to `main` or `arena/5957b76d-prog-proc`.
-- Use a new branch and a small single-purpose PR.
-- Do not delete existing code without explicit owner approval.
-- Do not merge unrelated open PRs into this chain.
-- Do not change Python version policy or dependencies without explicit owner approval.
-- Update this file after every PR.
+## Scope and delivery controls
 
-Current out-of-scope areas:
-
-- Daily Drilling Report entry and comparison.
-- NPT lifecycle workflows.
-- Real-time monitoring.
-- AI assistant / RAG / chat features.
-- Full drilling engineering calculator workflows beyond values required to author a program.
-- Mud design, hydraulics, trajectory, DDR candidate and engineering-design pages as default UI features.
-
-## Next PR target
-
-Next branch: `identity/prog-proc-launcher`
-
-Goal: make the user-facing product clearly Prog-Proc while keeping the internal Python package name stable for now.
-
-Required changes:
-
-- add a `prog-proc-ui` launcher;
-- update app title, help text, error messages and README to Prog-Proc;
-- keep `drillintel-ui` only as compatibility if tests still require it;
-- do not rename `src/drilling_intelligence` in this PR;
-- add tests for launcher parser and identity strings.
+- This mission is authorized directly on `arena/5957b76d-prog-proc`; do not switch branches, create
+  a replacement feature branch, change `main`, or force-push.
+- Preserve inherited and untracked work. Review diffs before editing/staging; stage only mission
+  files. Do not reset, clean, stash, relocate, or discard existing changes.
+- Preserve package/distribution identity and dependency policy absent explicit approval. Do not
+  weaken dependency ranges, CI policy, or coverage thresholds. Do not fabricate evidence or hide
+  failures with skips/suppression.
+- `out/performance.json` is protected: do not create, restore, delete, stage, or commit it.
+- PR #6 is read-only reference; do not alter or close it, push to its head, or create a duplicate PR.
+- Before pushing, verify remote ancestry. Push only a fast-forward to the authorized branch and
+  report the remote SHA; never claim delivery or CI qualification without remote evidence.

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "drilling-intelligence"
 version = "0.0.2a0"
-description = "Drilling Intelligence & Knowledge Platform - well-centric document, knowledge and deterministic engineering intelligence (local-first)."
+description = "Prog-Proc - local-first desktop authoring for drilling programs and operational procedures."
 readme = "README.md"
 requires-python = ">=3.11"
 # The product target runtime is CPython 3.14 (see docs/DECISIONS.md ADR-0002).
@@ -13,15 +13,16 @@ requires-python = ">=3.11"
 # developer machines and CI images that do not yet ship 3.14. Code must not use
 # syntax/stdlib features newer than the floor.
 license = "LicenseRef-Proprietary"
-authors = [{ name = "Drilling Intelligence Platform Team" }]
+authors = [{ name = "Prog-Proc Team" }]
 keywords = [
     "drilling",
+    "drilling-program",
+    "operational-procedures",
     "well-planning",
-    "digital-twin",
-    "document-intelligence",
-    "knowledge-graph",
-    "rag",
-    "engineering-calculations",
+    "document-control",
+    "provenance",
+    "revision-control",
+    "sqlite",
 ]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
@@ -54,9 +55,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Optional desktop runtime.  The default/headless installation never imports or installs Qt;
-# ``drillintel-ui`` loads the toolkit lazily and reports a friendly host-runtime error when Qt
-# cannot initialize.
+# Optional desktop runtime. The default/headless installation never imports or installs Qt;
+# ``prog-proc-ui`` is the supported launcher, with historical command aliases retained.
 ui = ["PySide6-Essentials>=6.6,<7.0"]
 dev = [
     "pytest>=8.0",
@@ -76,12 +76,12 @@ dev = [
 ]
 
 [project.scripts]
-# One command, and it exists: `drillintel` is drilling_intelligence.cli (version, workspace,
-# wells, ingest, intake, ddr, search, evidence, index, knowledge, doctor, timeline, records, fields,
-# patterns, lessons). The DDR command is a thin adapter over the approved manual-authoring and
-# governed-review services. The optional desktop command is a thin lazy Qt launcher; it is present
-# only because the read-only Review Workbench is implemented and audited as a real application.
+# Keep the historical headless CLI and package API stable. The three desktop names
+# intentionally resolve to one lazy Qt launcher; its parser always identifies itself as
+# ``prog-proc-ui`` regardless of which command the user invokes.
 drillintel = "drilling_intelligence.cli:main"
+prog-proc-ui = "drilling_intelligence.ui.app:main"
+prog-proc = "drilling_intelligence.ui.app:main"
 drillintel-ui = "drilling_intelligence.ui.app:main"
 
 [tool.setuptools]

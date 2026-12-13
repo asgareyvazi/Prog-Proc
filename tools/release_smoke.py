@@ -140,7 +140,11 @@ def inspect_artifact(kind: str, artefact: Path) -> None:
                 declared = archive.read(entry_points[0]).decode("utf-8", "replace")
             shipped = [name for name in names if name.startswith("drilling_intelligence/")]
         check(f"{kind}: wheel declares drillintel", "drillintel = " in declared, declared[:60])
-        check(f"{kind}: wheel declares drillintel-ui", "drillintel-ui = " in declared)
+        for command in ("prog-proc-ui", "prog-proc", "drillintel-ui"):
+            check(
+                f"{kind}: wheel declares {command}",
+                f"{command} = drilling_intelligence.ui.app:main" in declared,
+            )
         check(
             f"{kind}: wheel ships the type marker",
             "drilling_intelligence/py.typed" in names,
@@ -199,7 +203,10 @@ def smoke(kind: str, artefact: Path, workdir: Path) -> None:
     install(venv_root, artefact)
     python = _venv_program(venv_root, "python")
     cli = _venv_program(venv_root, "drillintel")
-    ui_cli = _venv_program(venv_root, "drillintel-ui")
+    ui_clis = {
+        command: _venv_program(venv_root, command)
+        for command in ("prog-proc-ui", "prog-proc", "drillintel-ui")
+    }
 
     # 0. the virtualenv's own layout, both ways round.
     #    ``Scripts`` is where Windows puts the console scripts and ``bin`` is where
@@ -253,11 +260,23 @@ def smoke(kind: str, artefact: Path, workdir: Path) -> None:
     #     sentence a person can act on, exit code 2, and no traceback from the
     #     dynamic linker.  When Qt *is* present the launcher would open a window
     #     and block, so this check only runs in the Qt-absent state and says so.
-    ui_help = run([str(ui_cli), "--help"], cwd=NEUTRAL_CWD)
+    help_outputs: dict[str, str] = {}
+    for command, executable in ui_clis.items():
+        ui_help = run([str(executable), "--help"], cwd=NEUTRAL_CWD)
+        output = ui_help.stdout + ui_help.stderr
+        help_outputs[command] = output
+        check(
+            f"{kind}: {command} --help identifies the primary command",
+            ui_help.returncode == 0 and "usage: prog-proc-ui" in output,
+            output.strip().splitlines()[0][:100] if output.strip() else "",
+        )
+        check(
+            f"{kind}: {command} --help describes Program/Procedure authoring",
+            "programs" in output.lower() and "procedures" in output.lower(),
+        )
     check(
-        f"{kind}: drillintel-ui --help",
-        ui_help.returncode == 0 and "drillintel-ui" in (ui_help.stdout + ui_help.stderr),
-        (ui_help.stdout + ui_help.stderr).strip().splitlines()[0][:80] if ui_help.stdout else "",
+        f"{kind}: every desktop alias shares identical parser help",
+        len(set(help_outputs.values())) == 1,
     )
     qt_probe = run(
         [str(python), "-c", "import PySide6; print(PySide6.__version__)"], cwd=NEUTRAL_CWD
@@ -266,22 +285,25 @@ def smoke(kind: str, artefact: Path, workdir: Path) -> None:
     if qt_present:
         print(f"  SKIP  {kind}: optional Qt is installed here; the absent-Qt path is not run")
     else:
-        ui_absent = run([str(ui_cli)], cwd=NEUTRAL_CWD, timeout=60)
-        message = ui_absent.stdout + ui_absent.stderr
-        check(
-            f"{kind}: drillintel-ui without Qt exits 2",
-            ui_absent.returncode == 2,
-            f"exit={ui_absent.returncode}",
-        )
-        check(
-            f"{kind}: drillintel-ui without Qt explains what to install",
-            "drillintel-ui could not load Qt" in message and "drilling-intelligence[ui]" in message,
-            message.strip().splitlines()[0][:80] if message.strip() else "",
-        )
-        check(
-            f"{kind}: drillintel-ui without Qt prints no traceback",
-            "Traceback (most recent call last)" not in message,
-        )
+        for command, executable in ui_clis.items():
+            ui_absent = run([str(executable)], cwd=NEUTRAL_CWD, timeout=60)
+            message = ui_absent.stdout + ui_absent.stderr
+            check(
+                f"{kind}: {command} without Qt exits 2",
+                ui_absent.returncode == 2,
+                f"exit={ui_absent.returncode}",
+            )
+            check(
+                f"{kind}: {command} without Qt gives the Prog-Proc install diagnostic",
+                "Prog-Proc could not start its desktop runtime" in message
+                and "drilling-intelligence[ui]" in message
+                and "Qt/OpenGL" in message,
+                message.strip().splitlines()[0][:100] if message.strip() else "",
+            )
+            check(
+                f"{kind}: {command} without Qt prints no traceback",
+                "Traceback (most recent call last)" not in message,
+            )
 
     # 3. a real workspace, bootstrapped with no migrations/ directory anywhere near it
     ws = workdir / "workspace"
