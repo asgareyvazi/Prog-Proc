@@ -21,7 +21,7 @@ def test_launcher_starts_real_qt_window_and_uses_production_shutdown(qt_app) -> 
 import json
 import sys
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMainWindow
 from drilling_intelligence.ui import app as launcher
 from drilling_intelligence.ui import lifetime
 
@@ -38,8 +38,14 @@ def record_shutdown(application, code):
     evidence['application_name'] = application.applicationName()
     evidence['display_name'] = application.applicationDisplayName()
     evidence['organization_name'] = application.organizationName()
+    # topLevelWidgets() also returns Qt's popup frames. The launcher's
+    # MainWindow is not guaranteed to be the last entry, so select it by type.
     windows = QApplication.topLevelWidgets()
-    evidence['window_title'] = windows[-1].windowTitle() if windows else None
+    main_windows = [widget for widget in windows if isinstance(widget, QMainWindow)]
+    evidence['top_level_widget_count'] = len(windows)
+    evidence['main_window_count'] = len(main_windows)
+    evidence['main_window_visible'] = main_windows[0].isVisible() if main_windows else False
+    evidence['window_title'] = main_windows[0].windowTitle() if main_windows else None
     evidence['shutdown_input'] = code
     result = real_shutdown(application, code)
     evidence['shutdown_result'] = result
@@ -75,6 +81,9 @@ sys.exit(exit_code)
     assert evidence["application_name"] == "Prog-Proc"
     assert evidence["display_name"].startswith("Prog-Proc")
     assert evidence["organization_name"] == "Prog-Proc"
+    assert evidence["main_window_count"] == 1
+    assert evidence["main_window_visible"] is True
+    assert evidence["window_title"] is not None
     assert evidence["window_title"].startswith("Prog-Proc")
     assert evidence["shutdown_input"] == 0
     assert evidence["shutdown_result"] == 0
