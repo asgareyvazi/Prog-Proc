@@ -36,11 +36,13 @@ instead of a second copy of it.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.enums import CalculationStatus, KnowledgeOrigin, RecordState
@@ -48,20 +50,88 @@ from ..core.errors import ValidationError
 from ..core.hashing import sha256_text
 from ..core.ids import SubjectKey, normalize_property, normalize_state
 from ..core.units import UnitError, resolve_unit
-from ..database.models import Calculation, Document, DocumentVersion, NptRecord, Well
+from ..database.models import (
+    Calculation,
+    Document,
+    DocumentVersion,
+    NptRecord,
+    SurveyRun,
+    SurveyStation,
+    Well,
+    WellSection,
+)
 from ..operations.repository import OperationsRepository
 from .repository import EngineeringRepository
+from .trajectory import TRAJECTORY_METHOD_ID
 
 __all__ = [
+    "APPROVED_CALCULATION_METHODS",
     "NPT_ROLLUP_METHOD_ID",
     "NPT_ROLLUP_METHOD_VERSION",
     "NPT_ROLLUP_PROPERTY",
     "NPT_ROLLUP_UNIT",
     "EngineeringService",
+    "execute_calculation",
 ]
 
 #: The method this service applies, named so a stored row can be traced back to the code that wrote it.
 NPT_ROLLUP_METHOD_ID = "npt.hours_rollup"
+
+#: Calculation methods qualified for execution from ANY entry point. Anything else -
+#: invented, remembered, or copied from a report - is refused here, so no CLI, UI, or
+#: service path can run an unapproved formula.
+#: - ``npt.hours_rollup`` V1 (Phase Q).
+#: - ``survey.minimum_curvature`` V1: documented minimum-curvature interpolation between
+#:   survey stations (see engineering/trajectory.py for the declared conventions/limits).
+
+APPROVED_CALCULATION_METHODS = frozenset({NPT_ROLLUP_METHOD_ID, TRAJECTORY_METHOD_ID})
+
+
+def execute_calculation(
+    database: Any,
+    *,
+    well_id: str,
+    method_id: str,
+    inputs: Mapping[str, Any] | None = None,
+    created_by: str = "system",
+) -> Any:
+    """Execute a calculation only when its method is in the approved registry.
+
+    This is the single gate every entry point must go through; an unapproved method id
+    is refused before any input is read, so no invented engineering formula can run.
+    """
+    from ..core.errors import ValidationError
+
+    if str(method_id or "").strip() not in APPROVED_CALCULATION_METHODS:
+        raise ValidationError(
+            "calculation method is not approved for execution from any entry point",
+            method_id=method_id,
+            approved=sorted(APPROVED_CALCULATION_METHODS),
+        )
+    service = EngineeringService(database=database)
+    if method_id == NPT_ROLLUP_METHOD_ID:
+        calc, _created = service.record_npt_rollup(well_id=well_id, created_by=created_by)
+        return calc
+    if method_id == TRAJECTORY_METHOD_ID:
+        if not isinstance(inputs, Mapping):
+            raise ValidationError(
+                "trajectory dispatch requires an input mapping containing stations",
+                method_id=method_id,
+            )
+        calc, _created = service.record_trajectory_calculation(
+            well_id=well_id,
+            stations=list(inputs.get("stations") or []),
+            north_reference=str(inputs.get("north_reference") or ""),
+            datum=str(inputs.get("datum") or ""),
+            vertical_section_azimuth_deg=inputs.get("vertical_section_azimuth_deg"),
+            survey_run_id=str(inputs.get("survey_run_id") or ""),
+            tie_in=inputs.get("tie_in"),
+            created_by=created_by,
+            supersedes_id=str(inputs.get("supersedes_id") or ""),
+        )
+        return calc
+    raise ValidationError("approved calculation method has no executor", method_id=method_id)
+
 
 #: Bumped when the *arithmetic* changes, never when unrelated code moves.  It is part of the identity, so
 #: a new version is a new result rather than a silent edit of an old one.
@@ -128,6 +198,504 @@ class EngineeringService:
                 raise
 
     # -- lost-time roll-up ----------------------------------------------------
+    def record_trajectory_calculation(
+        self,
+        *,
+        well_id: str,
+        stations: list[dict[str, Any]],
+        north_reference: str = "grid",
+        datum: str = "",
+        vertical_section_azimuth_deg: float | None = None,
+        survey_run_id: str = "",
+        tie_in: Mapping[str, Any] | None = None,
+        created_by: str = "system",
+        supersedes_id: str = "",
+        session: Session | None = None,
+    ) -> tuple[Calculation, bool]:
+        """Persist a method-versioned minimum-curvature result and its exact survey snapshot.
+
+        If ``survey_run_id`` is supplied, every station must identify a row in that exact run.
+        The run and original station values are preserved beside the editable calculation inputs;
+        promoted source rows are never changed by trajectory editing.
+        """
+        from .trajectory import (
+            StationInput,
+            minimum_curvature,
+            result_to_dict,
+            validate_stations,
+        )
+
+        if TRAJECTORY_METHOD_ID not in APPROVED_CALCULATION_METHODS:
+            raise ValidationError(
+                "calculation method is not approved for execution from any entry point",
+                method_id=TRAJECTORY_METHOD_ID,
+                approved=sorted(APPROVED_CALCULATION_METHODS),
+            )
+        well_key = str(well_id or "").strip()
+        if not well_key:
+            raise ValidationError("trajectory execution requires a well id")
+        try:
+            parsed = [
+                StationInput(
+                    md=float(item["md"]),
+                    inclination_deg=float(item["inclination_deg"]),
+                    azimuth_deg=float(item["azimuth_deg"]),
+                    md_unit=str(item.get("md_unit") or "m"),
+                    source_reference=str(item.get("source_reference") or ""),
+                )
+                for item in stations
+            ]
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValidationError(
+                "trajectory station inputs need numeric MD, inclination and azimuth",
+                hint="correct the station row and explicitly select its measured-depth unit",
+            ) from error
+        issues = validate_stations(parsed)
+        if issues:
+            raise ValidationError("survey stations failed validation", issues=issues)
+
+        with self._session(session) as active:
+            if active.get(Well, well_key) is None:
+                raise ValidationError("no such well for trajectory calculation", well_id=well_key)
+            run_key = str(survey_run_id or "").strip()
+            run = active.get(SurveyRun, run_key) if run_key else None
+            if run_key and (run is None or str(run.well_id) != well_key):
+                raise ValidationError(
+                    "survey run does not belong to the selected well", survey_run_id=run_key
+                )
+
+            source_rows: dict[str, SurveyStation] = {}
+            source_warning: list[str] = []
+            document_id = ""
+            version_id = ""
+            source_sha256 = ""
+            declared_station_ids = [
+                str(item.get("station_id") or "").strip()
+                for item in stations
+                if str(item.get("station_id") or "").strip()
+            ]
+            declared_run_ids = {
+                str(item.get("survey_run_id") or "").strip()
+                for item in stations
+                if str(item.get("survey_run_id") or "").strip()
+            }
+            if not run_key and (declared_station_ids or declared_run_ids):
+                raise ValidationError(
+                    "source SurveyRun station references require selecting their exact SurveyRun",
+                    station_ids=declared_station_ids,
+                    survey_run_ids=sorted(declared_run_ids),
+                )
+            if run_key and declared_run_ids - {run_key}:
+                raise ValidationError(
+                    "station provenance names a different SurveyRun than the selected run",
+                    survey_run_id=run_key,
+                    supplied_run_ids=sorted(declared_run_ids),
+                )
+            if run is not None:
+                station_ids = declared_station_ids
+                if not station_ids:
+                    raise ValidationError(
+                        "a calculation from a SurveyRun must include at least one member station row id",
+                        survey_run_id=run_key,
+                    )
+                if len(station_ids) != len(set(station_ids)):
+                    raise ValidationError(
+                        "a SurveyRun station may appear only once", survey_run_id=run_key
+                    )
+                source_rows = {
+                    row.id: row
+                    for row in active.scalars(
+                        select(SurveyStation).where(
+                            SurveyStation.survey_run_id == run_key,
+                            SurveyStation.well_id == well_key,
+                            SurveyStation.id.in_(station_ids),
+                        )
+                    )
+                }
+                if set(source_rows) != set(station_ids):
+                    raise ValidationError(
+                        "one or more calculation station ids are not members of the selected SurveyRun",
+                        survey_run_id=run_key,
+                        supplied=station_ids,
+                        found=sorted(source_rows),
+                    )
+                manual_station_count = len(parsed) - len(source_rows)
+                if manual_station_count > 0:
+                    source_warning.append(
+                        f"calculation includes {manual_station_count} station(s) not attached to the selected SurveyRun"
+                    )
+                if not bool(run.is_current):
+                    source_warning.append(
+                        "selected SurveyRun is not current; calculation retains that exact revision"
+                    )
+                if str(run.status or "").upper() != "CONFIRMED":
+                    source_warning.append(
+                        f"selected SurveyRun review status is {run.status}; calculation is not source-qualified"
+                    )
+                if int(run.station_count or 0) != len(source_rows):
+                    source_warning.append(
+                        f"SurveyRun declares {run.station_count} stations but {len(source_rows)} were selected"
+                    )
+                version_id = str(run.document_version_id or "").strip()
+                document_id = str(run.document_id or "").strip()
+                if version_id:
+                    version = active.get(DocumentVersion, version_id)
+                    if version is None:
+                        raise ValidationError(
+                            "survey run cites a missing source document version",
+                            survey_run_id=run_key,
+                            document_version_id=version_id,
+                        )
+                    document_id = document_id or str(version.document_id or "")
+                    if str(version.document_id or "") != document_id:
+                        raise ValidationError(
+                            "survey run source document/version linkage is inconsistent"
+                        )
+                    source_sha256 = str(version.sha256 or "")
+                    if not _valid_sha256(source_sha256):
+                        source_warning.append("source document version has no valid SHA-256")
+                    if document_id and active.get(Document, document_id) is None:
+                        raise ValidationError(
+                            "survey run source document is not registered", document_id=document_id
+                        )
+
+            result = minimum_curvature(
+                parsed,
+                north_reference=north_reference,
+                datum=datum,
+                vertical_section_azimuth_deg=vertical_section_azimuth_deg,
+                tie_in=tie_in,
+            )
+            source_provenance: list[dict[str, Any]] = []
+            station_snapshot: list[dict[str, Any]] = []
+            for station_input, item in zip(parsed, stations, strict=True):
+                station_id = str(item.get("station_id") or "").strip()
+                source_row = source_rows.get(station_id)
+                item_source = {
+                    "source_reference": station_input.source_reference,
+                    "source_sha256": str(item.get("source_sha256") or source_sha256 or ""),
+                    "source_row_number": item.get("source_row_number"),
+                    "survey_station_id": station_id or None,
+                    "survey_run_id": run_key if source_row is not None else None,
+                }
+                if source_row is not None:
+                    source_md_unit = str(source_row.md_unit or "")
+                    original_numeric = (
+                        source_row.md_value,
+                        source_row.inclination_value,
+                        source_row.azimuth_value,
+                    )
+                    input_numeric = (
+                        station_input.md,
+                        station_input.inclination_deg,
+                        station_input.azimuth_deg,
+                    )
+                    input_differs_from_source = (
+                        source_md_unit.strip().lower() != station_input.md_unit.strip().lower()
+                        or any(value is None for value in original_numeric)
+                        or tuple(float(value) for value in original_numeric if value is not None)
+                        != input_numeric
+                    )
+                    item_source["input_differs_from_source"] = input_differs_from_source
+                    if input_differs_from_source:
+                        source_warning.append(
+                            f"survey station {station_id} was edited or its unit differs from the source row"
+                        )
+                    item_source["source_original"] = {
+                        "md": source_row.md_value,
+                        "md_unit": source_row.md_unit,
+                        "inclination_deg": source_row.inclination_value,
+                        "inclination_unit": source_row.inclination_unit,
+                        "azimuth_deg": source_row.azimuth_value,
+                        "azimuth_unit": source_row.azimuth_unit,
+                        "station_number_text": source_row.station_number_text,
+                        "quality": source_row.quality,
+                        "confirmation_status": source_row.status,
+                        "document_id": source_row.document_id,
+                        "document_version_id": source_row.document_version_id,
+                        "locator_ref": str((source_row.attributes or {}).get("locator_ref") or ""),
+                    }
+                    source_provenance.append(
+                        {
+                            "kind": "survey_station",
+                            "survey_run_id": run_key,
+                            "survey_station_id": station_id,
+                            "document_id": source_row.document_id,
+                            "document_version_id": source_row.document_version_id,
+                            "source_sha256": source_sha256,
+                            "input_differs_from_source": input_differs_from_source,
+                            "locator_ref": str(
+                                (source_row.attributes or {}).get("locator_ref") or ""
+                            ),
+                        }
+                    )
+                elif item.get("source_reference") or item.get("source_sha256"):
+                    source_provenance.append({"kind": "survey_input", **item_source})
+                station_snapshot.append(
+                    {
+                        "md": station_input.md,
+                        "md_unit": station_input.md_unit,
+                        "inclination_deg": station_input.inclination_deg,
+                        "azimuth_deg": station_input.azimuth_deg,
+                        **item_source,
+                    }
+                )
+            provenance = [
+                {
+                    "kind": "trajectory_calculation",
+                    "survey_run_id": run_key or None,
+                    "document_id": document_id or None,
+                    "document_version_id": version_id or None,
+                    "source_sha256": source_sha256 or None,
+                    "station_count": len(parsed),
+                    "coordinate_mode": result.coordinate_mode,
+                },
+                *source_provenance,
+            ]
+            if result.tie_in is not None:
+                provenance.append(
+                    {
+                        "kind": "declared_trajectory_tie_in",
+                        **vars(result.tie_in),
+                        "source_verified": False,
+                    }
+                )
+                source_warning.append(
+                    "absolute tie-in values were declared for this calculation and were not source-verified"
+                )
+            tie_snapshot = vars(result.tie_in) if result.tie_in is not None else None
+            row, created = EngineeringRepository(active).record_calculation(
+                method_id=result.method_id,
+                method_version=result.method_version,
+                calculation_type="directional_trajectory",
+                record_state=RecordState.ACTUAL,
+                well_id=well_key,
+                inputs={
+                    "survey_run_id": run_key or None,
+                    "stations": station_snapshot,
+                    "north_reference": result.north_reference,
+                    "datum": result.datum,
+                    "vertical_section_azimuth_deg": result.vertical_section_azimuth_deg,
+                    "coordinate_mode": result.coordinate_mode,
+                    "coordinate_reference": result.coordinate_reference,
+                    "tie_in": tie_snapshot,
+                },
+                outputs=result_to_dict(result),
+                assumptions=list(result.assumptions),
+                validation={
+                    "method": "minimum-curvature",
+                    "station_count": len(parsed),
+                    "coordinate_mode": result.coordinate_mode,
+                    "source_run_confirmed": bool(run and str(run.status).upper() == "CONFIRMED"),
+                    "source_run_current": bool(run and run.is_current),
+                    "source_warnings": source_warning,
+                    "warnings": [*list(result.warnings), *source_warning],
+                    "qualification_status": "NOT_QUALIFIED",
+                },
+                provenance=provenance,
+                status=CalculationStatus.COMPUTED,
+                origin=KnowledgeOrigin.DERIVED.value
+                if source_provenance
+                else KnowledgeOrigin.MANUAL.value,
+                document_id=document_id,
+                document_version_id=version_id,
+                triggered_by="engineering.trajectory",
+                supersedes_id=supersedes_id or None,
+                created_by=created_by,
+            )
+            return row, created
+
+    def record_mud_bingham_rheology(
+        self,
+        *,
+        well_id: str,
+        theta_600: float,
+        theta_300: float,
+        source_reference_600: str,
+        source_reference_300: str,
+        section_id: str = "",
+        sample_id: str = "",
+        viscometer_model: str = "",
+        temperature_value: float | None = None,
+        temperature_unit: str = "",
+        locator_600: Mapping[str, Any] | None = None,
+        locator_300: Mapping[str, Any] | None = None,
+        created_by: str,
+        supersedes_id: str = "",
+        session: Session | None = None,
+    ) -> tuple[Calculation, bool]:
+        """Calculate and persist one source-cited, actual Bingham PV/YP result.
+
+        This is an executable two-point rheology method, deliberately recorded as
+        ``NOT_QUALIFIED``. It does not infer source readings or claim to validate model fit.
+        """
+        from .mud_rheology import bingham_from_600_300
+
+        actor = str(created_by or "").strip()
+        if not actor:
+            raise ValidationError(
+                "mud rheology calculation requires declared recorder attribution; this is not authentication"
+            )
+        well_key = str(well_id or "").strip()
+        reference_600 = str(source_reference_600 or "").strip()
+        reference_300 = str(source_reference_300 or "").strip()
+        if not well_key:
+            raise ValidationError("mud rheology calculation requires a well id")
+        if not reference_600 or not reference_300:
+            raise ValidationError(
+                "both viscometer readings require source references",
+                required=["source_reference_600", "source_reference_300"],
+            )
+        if len(reference_600) > 300 or len(reference_300) > 300:
+            raise ValidationError("mud rheology source references must be at most 300 characters")
+        model_name = str(viscometer_model or "").strip()
+        if not model_name:
+            raise ValidationError("declare the viscometer model or source description")
+        if len(model_name) > 120:
+            raise ValidationError("viscometer model description must be at most 120 characters")
+        section_key = str(section_id or "").strip()
+        temperature_snapshot: dict[str, Any] | None = None
+        if temperature_value is not None or temperature_unit:
+            if temperature_value is None or str(temperature_unit).strip() not in {"degC", "degF"}:
+                raise ValidationError(
+                    "measurement temperature requires a numeric value and explicit degC or degF unit"
+                )
+            try:
+                temperature_number = float(temperature_value)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValidationError("measurement temperature must be finite") from exc
+            if not math.isfinite(temperature_number):
+                raise ValidationError("measurement temperature must be finite")
+            temperature_snapshot = {
+                "value": temperature_number,
+                "unit": str(temperature_unit).strip(),
+                "used_in_calculation": False,
+            }
+        result = bingham_from_600_300(theta_600, theta_300)
+
+        def locator_snapshot(value: Mapping[str, Any] | None, label: str) -> dict[str, Any] | None:
+            if value is None:
+                return None
+            if not isinstance(value, Mapping) or not value:
+                raise ValidationError(f"{label} source locator must be a non-empty JSON object")
+            try:
+                encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+                return json.loads(encoded)
+            except (TypeError, ValueError) as exc:
+                raise ValidationError(
+                    f"{label} source locator must contain finite JSON values"
+                ) from exc
+
+        locator_600_snapshot = locator_snapshot(locator_600, "600 rpm")
+        locator_300_snapshot = locator_snapshot(locator_300, "300 rpm")
+        provenance = [
+            {
+                "kind": "mud_viscometer_measurement",
+                "rpm": 600,
+                "source_reference": reference_600,
+                "locator": locator_600_snapshot,
+                "source_verified": False,
+            },
+            {
+                "kind": "mud_viscometer_measurement",
+                "rpm": 300,
+                "source_reference": reference_300,
+                "locator": locator_300_snapshot,
+                "source_verified": False,
+            },
+        ]
+        with self._session(session) as active:
+            if active.get(Well, well_key) is None:
+                raise ValidationError("no such well for mud rheology calculation", well_id=well_key)
+            if section_key:
+                section = active.get(WellSection, section_key)
+                if section is None or str(section.well_id) != well_key:
+                    raise ValidationError(
+                        "the selected hole section does not belong to the selected well",
+                        well_id=well_key,
+                        section_id=section_key,
+                    )
+            input_snapshot = {
+                "theta_600_rpm": {
+                    "value": result.theta_600,
+                    "unit": "lb/100ft2 dial unit",
+                    "dimension": "RHEOLOGY_DIAL_STRESS",
+                    "source_kind": "manual_measurement",
+                    "provenance": provenance[0],
+                },
+                "theta_300_rpm": {
+                    "value": result.theta_300,
+                    "unit": "lb/100ft2 dial unit",
+                    "dimension": "RHEOLOGY_DIAL_STRESS",
+                    "source_kind": "manual_measurement",
+                    "provenance": provenance[1],
+                },
+            }
+            row, created = EngineeringRepository(active).record_calculation(
+                method_id=result.method_id,
+                method_version=result.method_version,
+                calculation_type="mud_rheology_bingham",
+                record_state=RecordState.ACTUAL,
+                well_id=well_key,
+                section_id=section_key,
+                inputs={
+                    **input_snapshot,
+                    "viscometer_model": {
+                        "value": model_name,
+                        "unit": "declared description",
+                        "source_kind": "user_declaration",
+                    },
+                    "sample_id": {
+                        "value": str(sample_id or "").strip() or None,
+                        "unit": "identifier",
+                        "source_kind": "user_declaration",
+                    },
+                    "measurement_temperature": temperature_snapshot,
+                },
+                outputs={
+                    "plastic_viscosity": {
+                        "value": result.plastic_viscosity_cp,
+                        "unit": "cP",
+                        "basis": "theta_600_rpm - theta_300_rpm",
+                    },
+                    "yield_point": {
+                        "value": result.yield_point_lb_per_100ft2,
+                        "unit": "lb/100ft2",
+                        "basis": "theta_300_rpm - plastic_viscosity",
+                    },
+                    "model": result.model,
+                },
+                assumptions=list(result.assumptions),
+                validation={
+                    "execution_status": "EXECUTED",
+                    "input_validation_status": "PASS",
+                    "qualification_status": result.qualification_status,
+                    "approval_status": "NOT_REQUESTED",
+                    "field_use_authorization": "NOT_AUTHORIZED",
+                    "method_id": result.method_id,
+                    "method_version": result.method_version,
+                    "reference_basis": "Conventional 600/300 rpm Bingham PV/YP arithmetic; no controlled standard revision is registered or verified in this product.",
+                    "warnings": list(result.warnings),
+                    "model_fit_assessed": False,
+                    "source_measurements_independently_verified": False,
+                },
+                provenance=provenance,
+                origin=KnowledgeOrigin.DERIVED.value,
+                status=CalculationStatus.COMPUTED,
+                triggered_by="engineering.mud_rheology",
+                supersedes_id=supersedes_id or None,
+                created_by=actor,
+                attributes={
+                    "engineering_scope": "mud_rheology_two_point_calculation_only",
+                    "execution_status": "EXECUTED",
+                    "input_validation_status": "PASS",
+                    "qualification_status": result.qualification_status,
+                    "approval_status": "NOT_REQUESTED",
+                    "field_use_authorization": "NOT_AUTHORIZED",
+                },
+            )
+            return row, created
+
     def record_npt_rollup(
         self,
         *,

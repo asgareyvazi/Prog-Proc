@@ -54,6 +54,21 @@ LATER_MIGRATION_COLUMNS = (
     "cost_item.document_id",  # 0013
     "cost_item.document_version_id",  # 0013
     "cost_item.is_current",  # 0013
+    "lesson_learned.document_id",  # 0020
+    "lesson_learned.document_version_id",  # 0020
+    "lesson_learned.identity_key",  # 0020
+    "lesson_learned.code_key",  # 0022
+    "lesson_learned.prior_status",  # 0023
+    "ddr_report.authoring_state",  # 0026
+    "ddr_report.revision_group_id",  # 0026
+    "ddr_report.revision_number",  # 0026
+    "ddr_report.supersedes_report_id",  # 0026
+    "ddr_report.is_current",  # 0026
+    "well_operation.is_current",  # 0026
+    "procedure_record.program_revision_id",  # 0028
+    "procedure_record.program_link_status",  # 0028
+    "npt_record.lifecycle_status",  # 0031
+    "npt_record.lifecycle_event_id",  # 0032
 )
 
 #: (subject_key, expected kind, expected id).  Each row is a real shape the platform can hold.
@@ -174,9 +189,23 @@ def test_the_upgrade_adds_the_columns_and_leaves_every_existing_value_alone(tmp_
                     # 0017/0018: the well-control and HSE domain tables.
                     "well_control_event",
                     "hse_incident",
+                    "intake_queue_item",
+                    "intake_registration",
+                    "ddr_activity",
+                    "program_section",
+                    "procedure_step",
                     "bit_record",
                     "survey_run",
                     "survey_station",
+                    # 0030: append-only DDR candidate dispositions.
+                    "ddr_disposition",
+                    "npt_lifecycle_event",
+                    "mud_program_revision",
+                    "mud_program_property",
+                    "mud_rheology_test",
+                    "mud_rheology_reading",
+                    "hydraulic_case",
+                    "hydraulic_case_segment",
                 )
             ),
             "extra_tables": [],
