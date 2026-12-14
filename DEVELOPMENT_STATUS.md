@@ -1,8 +1,10 @@
 # Prog-Proc Development Status
 
-> **Phase 1 addendum — 2026-12-13:** This session runs on `arena/7d0bc413-prog-proc`, branched from `d601b016423481ca4be77a284eaa550cce5d790e` of `arena/5957b76d-prog-proc`. The handoff text names the parent branch; the user confirmed the active session branch and no branch switch was made. The baseline worktree was clean and `out/performance.json` was preserved unchanged. Exact-SHA CI for `d601b016...` was red for two independently evidenced reasons: a Qt launcher test selecting the wrong top-level widget, and upstream dependency-pin drift. The historical Windows `0xC0000005` failure on `317c553...` is bounded, not hidden. See [`docs/mission-reports/PHASE1_BASELINE_2026-12-13.md`](docs/mission-reports/PHASE1_BASELINE_2026-12-13.md). At the baseline, Phase 1 is **INCOMPLETE**; qualification on the final pushed SHA must be recorded separately. Phase 2 has not started.
+> **Phase 2 addendum — 2026-12-13:** The owner explicitly started Phase 2 and delegated approval to this agent ("فاز دو رو شروع کن / من تایید رو بخودت سپردم / باید تایید شده بهم بدی"). Phase 2 implements the focused Prog-Proc v1 desktop shell from B-003 / PR #6: the launcher opens `MainWindow(navigation_mode="focused")`, which exposes only workspace, source/document, Program/Procedure Builder, template, export and provenance/audit navigation. Every legacy page is still constructed and importable, but DDR, mud, trajectory, review/intelligence, engineering-design and analytics rows are hidden from the default shell. Direct `MainWindow` construction keeps the historical full workbench for existing tests. The generated exception inventory was refreshed with the project tool because line numbers moved. See [`docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md`](docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md). Implementation and local checks are complete; exact-SHA Linux/Windows CI on the final pushed Phase 2 commit is recorded separately after push. Physical Windows 10/11 acceptance and the installer remain **NOT RUN / Phase 5**.
 
-Last updated: 2026-12-13 (Phase 1 baseline addendum; the historical body below is retained as written).
+> **Phase 1 addendum — 2026-12-13:** This session runs on `arena/7d0bc413-prog-proc`, branched from `d601b016423481ca4be77a284eaa550cce5d790e` of `arena/5957b76d-prog-proc`. The handoff text names the parent branch; the user confirmed the active session branch and no branch switch was made. The baseline worktree was clean and `out/performance.json` was preserved unchanged. Exact-SHA CI for `d601b016...` was red for two independently evidenced reasons: a Qt launcher test selecting the wrong top-level widget, and upstream dependency-pin drift. The historical Windows `0xC0000005` failure on `317c553...` is bounded, not hidden. See [`docs/mission-reports/PHASE1_BASELINE_2026-12-13.md`](docs/mission-reports/PHASE1_BASELINE_2026-12-13.md). Phase 1 was qualified on final pushed SHA `2784beb88c131fb400f6ca28b864337a60591211` by Linux run `49123444332` and Windows run `49123444388`; see [`docs/mission-reports/PHASE1_FINAL_CI_2026-12-13.md`](docs/mission-reports/PHASE1_FINAL_CI_2026-12-13.md).
+
+Last updated: 2026-12-13 (Phase 2 focused-shell addendum; earlier dated addenda and the historical body are retained as written).
 
 ## Product direction
 
@@ -30,11 +32,12 @@ SHA and actual collected/passed/failed/error/skipped/xfail/xpass totals.
 
 1. Phase 0 Windows Qt CI and readiness baseline — historical work; see the audit and its
    SHA-specific evidence.
-2. Phase 1 product identity and launcher — active on the session branch
-   `arena/7d0bc413-prog-proc`, branched from `d601b016...` of `arena/5957b76d-prog-proc`;
-   final verification and exact-SHA CI evidence remain pending until recorded on the final
-   pushed SHA. The historical branch named below was the parent branch, not the active one.
-3. Focused desktop shell for approved Program/Procedure workflows.
+2. Phase 1 product identity and launcher — **QUALIFIED** on final pushed SHA
+   `2784beb88c131fb400f6ca28b864337a60591211`; exact-SHA Linux/Windows CI passed. The historical
+   branch named below was the parent branch, not the active one.
+3. Phase 2 focused desktop shell for approved Program/Procedure workflows — implemented on the
+   active branch; default launcher navigation is limited to the approved scope while legacy pages
+   remain importable. Exact-SHA CI on the final Phase 2 commit is recorded separately.
 4. Program authoring, Procedure authoring, generic templates, and controlled DOCX/PDF export
    milestones, each with separate acceptance evidence.
 5. Windows 10/11 64-bit EXE installer and clean-machine release-candidate acceptance.

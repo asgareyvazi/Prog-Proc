@@ -12,6 +12,21 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
+#: The launcher must open the focused Prog-Proc shell, not the historical
+#: full review workbench. Keep this list in sync with FOCUSED_NAVIGATION.
+FOCUSED_LABELS = (
+    "Well Workspace",
+    "Intake",
+    "Document Center",
+    "Source Extraction",
+    "Program Builder",
+    "Procedure Builder",
+    "Template Library",
+    "Import & Export",
+    "Evidence",
+    "History",
+)
+
 
 @pytest.mark.ui
 def test_launcher_starts_real_qt_window_and_uses_production_shutdown(qt_app) -> None:
@@ -42,10 +57,16 @@ def record_shutdown(application, code):
     # MainWindow is not guaranteed to be the last entry, so select it by type.
     windows = QApplication.topLevelWidgets()
     main_windows = [widget for widget in windows if isinstance(widget, QMainWindow)]
+    main_window = main_windows[0] if main_windows else None
     evidence['top_level_widget_count'] = len(windows)
     evidence['main_window_count'] = len(main_windows)
-    evidence['main_window_visible'] = main_windows[0].isVisible() if main_windows else False
-    evidence['window_title'] = main_windows[0].windowTitle() if main_windows else None
+    evidence['main_window_visible'] = main_window.isVisible() if main_window else False
+    evidence['window_title'] = main_window.windowTitle() if main_window else None
+    evidence['navigation_mode'] = getattr(main_window, 'navigation_mode', None)
+    evidence['navigation_labels'] = (
+        [main_window.navigation.item(i).text() for i in range(main_window.navigation.count())]
+        if main_window is not None else []
+    )
     evidence['shutdown_input'] = code
     result = real_shutdown(application, code)
     evidence['shutdown_result'] = result
@@ -85,6 +106,12 @@ sys.exit(exit_code)
     assert evidence["main_window_visible"] is True
     assert evidence["window_title"] is not None
     assert evidence["window_title"].startswith("Prog-Proc")
+    assert evidence["navigation_mode"] == "focused"
+    assert tuple(evidence["navigation_labels"]) == FOCUSED_LABELS
+    assert "Daily DDR" not in evidence["navigation_labels"]
+    assert "Mud Engineering" not in evidence["navigation_labels"]
+    assert "Trajectory" not in evidence["navigation_labels"]
+    assert "AI Copilot" not in evidence["navigation_labels"]
     assert evidence["shutdown_input"] == 0
     assert evidence["shutdown_result"] == 0
     assert evidence["exit_code"] == 0

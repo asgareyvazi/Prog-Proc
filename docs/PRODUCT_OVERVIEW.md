@@ -37,10 +37,14 @@ The desktop launcher identity contract is:
 - Qt is optional and loaded only for an actual desktop launch. A missing Qt runtime is reported
   with an installation hint and exit status 2.
 
-This launcher contract does not make the present Qt workbench a complete or qualified Program /
-Procedure product shell. The currently documented desktop surface is primarily a review workbench;
-the exact authoring pages and actions available are described in the capability inventory. Package
-identity and the headless `drillintel` CLI remain backward-compatible.
+The desktop launcher opens a focused Prog-Proc v1 shell: navigation is limited to workspace,
+source/document, Program Builder, Procedure Builder, Template Library, export, and provenance/audit
+pages. Out-of-scope DDR, mud, trajectory, review/intelligence, engineering-design and analytics
+pages remain in the codebase and importable, but their navigation rows are hidden by default;
+direct `MainWindow` construction still exposes the historical full workbench for existing tests.
+This is a navigation boundary, not a claim that the authoring workflow is complete, field-qualified,
+or physically accepted on Windows. Package identity and the headless `drillintel` CLI remain
+backward-compatible.
 
 ## Verification and qualification boundaries
 
@@ -59,7 +63,8 @@ policy, or coverage thresholds.
 ## Not shipped / future milestones
 
 - A Windows 10/11 64-bit EXE installer and clean-machine installation acceptance.
-- A focused, default Prog-Proc shell limited to the approved Program/Procedure authoring scope.
+- Full Program/Procedure authoring, controlled export, field qualification and clean-machine
+  installer acceptance; the focused default navigation is implemented, but those outcomes are not.
 - Any feature or engineering method not explicitly listed as implemented and qualified in the
   capability inventory.
 - Physical Windows workstation acceptance, production deployment certification, or field-use

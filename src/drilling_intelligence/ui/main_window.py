@@ -4,6 +4,10 @@ The window is deliberately a presentation surface.  It receives ``DomainReview``
 ``ReviewController`` and does not query the database, inspect source files, or calculate engineering
 values.  A small QThread worker keeps review loading and optional citation auditing off the GUI event
 loop.
+
+``navigation_mode="focused"`` exposes only the approved Prog-Proc v1 authoring shell; every page is
+still constructed so out-of-scope modules remain importable and testable, but their navigation rows
+are hidden.  Direct construction defaults to ``"full"`` to preserve the historical workbench.
 """
 
 from __future__ import annotations
@@ -136,6 +140,39 @@ _NAVIGATION = (
     "History",
 )
 
+#: The default Prog-Proc v1 shell.  Out-of-scope pages remain built and
+#: importable, but their navigation rows are not exposed to the user.  This is
+#: the focused mode requested by the Phase 0 production-readiness audit
+#: (B-003 / PR #6); direct ``MainWindow`` construction keeps the historical
+#: full workbench so existing tests and callers are not silently rewritten.
+FOCUSED_NAVIGATION_MODE = "focused"
+FULL_NAVIGATION_MODE = "full"
+DEFAULT_NAVIGATION_MODE = "full"
+
+FOCUSED_NAVIGATION = (
+    "Well Workspace",
+    "Intake",
+    "Document Center",
+    "Source Extraction",
+    "Program Builder",
+    "Procedure Builder",
+    "Template Library",
+    "Import & Export",
+    "Evidence",
+    "History",
+)
+
+_NAVIGATION_MODES = (FOCUSED_NAVIGATION_MODE, FULL_NAVIGATION_MODE)
+
+
+def _navigation_labels_for_mode(mode: str) -> tuple[str, ...]:
+    """Return the labels a mode may show, without importing Qt at module scope."""
+    if mode == FOCUSED_NAVIGATION_MODE:
+        return FOCUSED_NAVIGATION
+    if mode == FULL_NAVIGATION_MODE:
+        return _NAVIGATION
+    raise ValueError(f"unknown navigation mode: {mode!r}; expected one of {_NAVIGATION_MODES}")
+
 
 def _sequence_preview(value: Any, *, limit: int = 250) -> str:
     if not isinstance(value, Sequence) or isinstance(value, str | bytes):
@@ -222,8 +259,14 @@ class MainWindow(QMainWindow):
         startup_workspace: str = "",
         startup_well: str = "",
         config_path: str = "",
+        navigation_mode: str = DEFAULT_NAVIGATION_MODE,
     ) -> None:
+        if navigation_mode not in _NAVIGATION_MODES:
+            raise ValueError(
+                f"unknown navigation mode: {navigation_mode!r}; expected one of {_NAVIGATION_MODES}"
+            )
         super().__init__()
+        self._navigation_mode = navigation_mode
         self.controller = controller or ReviewController()
         self._review: DomainReview | None = None
         self._section_render_pending = False
@@ -333,8 +376,13 @@ class MainWindow(QMainWindow):
         self.navigation = QListWidget()
         self.navigation.setMaximumWidth(180)
         self.navigation.setMinimumWidth(150)
-        for name in _NAVIGATION:
-            self.navigation.addItem(QListWidgetItem(name))
+        visible_labels = _navigation_labels_for_mode(self._navigation_mode)
+        for name in visible_labels:
+            item = QListWidgetItem(name)
+            # Focused mode is a subset, not a renumbering: keep the real page
+            # index on the item so all existing page-refresh hooks stay correct.
+            item.setData(Qt.ItemDataRole.UserRole, _NAVIGATION.index(name))
+            self.navigation.addItem(item)
         self.navigation.currentRowChanged.connect(self._navigation_changed)
         body.addWidget(self.navigation)
 
@@ -4147,40 +4195,54 @@ class MainWindow(QMainWindow):
             },
         )
 
+    @property
+    def navigation_mode(self) -> str:
+        """The mode this window was constructed with (``focused`` or ``full``)."""
+        return self._navigation_mode
+
+    def visible_navigation_labels(self) -> tuple[str, ...]:
+        """The labels actually exposed in the left-hand navigation list."""
+        return tuple(self.navigation.item(row).text() for row in range(self.navigation.count()))
+
     # -- selection/filter helpers -----------------------------------------
     @Slot(int)
     def _navigation_changed(self, index: int) -> None:
-        if 0 <= index < self.pages.count():
-            self.pages.setCurrentIndex(index)
-            if _NAVIGATION[index] == "Overview":
+        item = self.navigation.item(index)
+        if item is None:
+            return
+        page_index = int(item.data(Qt.ItemDataRole.UserRole))
+        label = item.text()
+        if 0 <= page_index < self.pages.count():
+            self.pages.setCurrentIndex(page_index)
+            if label == "Overview":
                 self._refresh_dashboard()
-            if _NAVIGATION[index] == "Well Workspace":
+            if label == "Well Workspace":
                 self._refresh_well_workspace()
-            if _NAVIGATION[index] == "Operations & NPT":
+            if label == "Operations & NPT":
                 self._refresh_operations()
-            if _NAVIGATION[index] == "Trajectory":
+            if label == "Trajectory":
                 self.trajectory_page.refresh()
-            if _NAVIGATION[index] == "Mud Engineering":
+            if label == "Mud Engineering":
                 self.mud_engineering_page.refresh()
-            if _NAVIGATION[index] == "Mud Program & Hydraulics":
+            if label == "Mud Program & Hydraulics":
                 self.engineering_design_page.refresh_wells()
-            if _NAVIGATION[index] == "Engineering Modules":
+            if label == "Engineering Modules":
                 self._refresh_engineering_modules()
-            if _NAVIGATION[index] == "Planning & Offsets":
+            if label == "Planning & Offsets":
                 self._refresh_planning()
-            if _NAVIGATION[index] == "Calculations":
+            if label == "Calculations":
                 self._refresh_calculation_gates()
-            if _NAVIGATION[index] == "Analytics":
+            if label == "Analytics":
                 self._refresh_analytics()
-            if _NAVIGATION[index] == "Document Center":
+            if label == "Document Center":
                 self._refresh_documents()
-            if _NAVIGATION[index] == "Search":
+            if label == "Search":
                 self._refresh_search_wells()
-            if _NAVIGATION[index] == "AI Copilot":
+            if label == "AI Copilot":
                 self._refresh_copilot_wells()
-            if _NAVIGATION[index] == "Import & Export":
+            if label == "Import & Export":
                 self._refresh_io_wells()
-            if _NAVIGATION[index] == "Daily DDR" and not self._ddr_new_draft_mode:
+            if label == "Daily DDR" and not self._ddr_new_draft_mode:
                 self._refresh_ddr_reports()
 
     @Slot()

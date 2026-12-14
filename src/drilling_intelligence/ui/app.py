@@ -50,7 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Qt is imported only for an actual application launch, never for --help,
         # package metadata, or a headless CLI import.
         from .lifetime import application_shutdown, create_application
-        from .main_window import MainWindow
+        from .main_window import FOCUSED_NAVIGATION_MODE, MainWindow
 
         application = create_application([DESKTOP_COMMAND, *arguments])
     except (ImportError, OSError, RuntimeError) as exc:
@@ -64,6 +64,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         startup_workspace=args.workspace or "",
         startup_well=args.well or "",
         config_path=args.config or "",
+        navigation_mode=FOCUSED_NAVIGATION_MODE,
     )
     window.setWindowTitle(PRODUCT_DISPLAY_NAME)
     window.show()

@@ -111,6 +111,7 @@ def test_main_applies_identity_forwards_arguments_and_calls_production_shutdown(
     lifetime_module.application_shutdown = shutdown  # type: ignore[attr-defined]
     window_module = ModuleType("drilling_intelligence.ui.main_window")
     window_module.MainWindow = window_class  # type: ignore[attr-defined]
+    window_module.FOCUSED_NAVIGATION_MODE = "focused"  # type: ignore[attr-defined]
     argv = ["--workspace", "workspace", "--well", "W-1", "--config", "settings.toml"]
 
     with patch.dict(
@@ -130,6 +131,7 @@ def test_main_applies_identity_forwards_arguments_and_calls_production_shutdown(
         startup_workspace="workspace",
         startup_well="W-1",
         config_path="settings.toml",
+        navigation_mode="focused",
     )
     window.setWindowTitle.assert_called_once_with(PRODUCT_DISPLAY_NAME)
     window.show.assert_called_once_with()

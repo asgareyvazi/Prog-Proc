@@ -5,26 +5,28 @@
 **Companion:** [`PRODUCT_CAPABILITY.md`](PRODUCT_CAPABILITY.md)
 **V9.0 note:** `M6` (`LESSON_LEARNED` tally → `lesson_learned`) was delivered in this milestone with contract `v8`, migration `0020` and 12 corpus tests (`tests/integration/test_lesson_promotion.py`). The remaining four milestones `M2`–`M5` are still open and fail-closed as described below; none is implemented by a setting, table or protocol.
 
-## Phase 1 baseline — 2026-12-13 (evidence pointer, not a sixth decision)
+## Phase 2 addendum — 2026-12-13 (evidence pointer, not a sixth decision)
 
-The five numbered owner decisions below are unchanged. This dated addendum records the
-open questions and dispositions from the [Phase 1 baseline and defect
-record](mission-reports/PHASE1_BASELINE_2026-12-13.md); it is not a new numbered
-decision and does not change the excluded-capabilities list.
+The owner explicitly started Phase 2 and delegated approval ("فاز دو رو شروع کن /
+من تایید رو بخودت سپردم / باید تایید شده بهم بدی"). The five numbered owner decisions
+below are unchanged. This dated addendum points to the
+[Phase 2 focused-shell report](mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md);
+it is not a new numbered decision and does not change the excluded-capabilities list.
 
-- Phase 2 has not started; it requires the owner's explicit confirmation after the
-  Phase 1 report.
+- The focused default navigation is implemented; out-of-scope pages remain in the
+  codebase and importable but are not exposed in the v1 shell. No capability is
+  deleted, renamed or newly field-qualified by this navigation boundary.
 - The installer/release chain and clean Windows 10/11 install, run, upgrade and
   uninstall acceptance remain Phase 5 owner decisions. Physical Windows
   acceptance is **NOT RUN**; CI is not a substitute for it.
-- The historical Windows Qt shutdown `0xC0000005` fault is bounded by
-  check-run evidence and the documented termination fix, but final Windows CI on
-  the pushed Phase 1 SHA is still required before closure.
+- Exact-SHA Linux and Windows CI on the final pushed Phase 2 commit is recorded
+  in the Phase 2 report; historical Phase 1 CI was qualified on `2784beb...` by
+  runs `49123444332` and `49123444388`.
 - Any further dependency-policy change needs fresh evidence and explicit
-  approval. The four renewed pins in this phase are the only approved exception.
-- Out-of-focus capabilities remain hidden by default, not deleted; automatic
-  extraction must not by itself create verified data; templates must not contain
-  fabricated engineering content.
+  approval. The four renewed Phase 1 pins are the only approved exception.
+- Automatic extraction must not by itself create verified data; templates must
+  not contain fabricated engineering content. PostgreSQL, MinerU/OCR and field
+  use remain **NOT QUALIFIED / OWNER-GATED**.
 
 These items are not defects. The current code fails closed. None of them is
 implemented by a setting name, a table, or a protocol.

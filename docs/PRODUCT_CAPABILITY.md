@@ -1,5 +1,12 @@
 # Product capability inventory
 
+> **Phase 2 navigation boundary — 2026-12-13:** The default launcher now uses `focused` mode.
+> Only the approved Program/Procedure workflow rows are visible; DDR, mud, trajectory,
+> review/intelligence, engineering-design and analytics pages are still implemented/importable but
+> are not exposed in v1 navigation. This is a shell/navigation change only. It does not qualify any
+> engineering method, controlled export, physical Windows workstation, installer, or field use.
+> See [`docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md`](docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md).
+
 ## Current authoritative state — engineering buildout baseline `dff0365af2e606a1dc0d08c75f1d86bb6f0aed96`; current exact-SHA evidence in the mission report
 
 This is the current whole-product inventory for the active branch. Older status statements below are preserved as dated evidence only, not current claims. Authorized branch: `arena/5957b76d-prog-proc`; protected `main`: `85122e1a98087db4495b820a9a0ffae9009b7819`. This buildout advances the migration head to `0033`; exact-SHA Linux/Windows CI outcomes and tested SHA belong in the Persian mission report. Historical baseline runs are not qualification of mission changes. Qt-enabled CI validates only the tested UI/workbench suite; a local skip caused by missing Qt libraries is not a UI pass, and neither is physical desktop acceptance.
