@@ -36,6 +36,7 @@ from ..engineering.authoring import EngineeringAuthoringService
 from ..engineering.export import export_record
 from ..engineering.repository import EngineeringRepository
 from ..engineering.templates import PROCEDURE_TEMPLATES, PROGRAM_TEMPLATES, create_from_template
+from .authoring_errors import describe_authoring_error
 
 
 def _authoring_services(session: Any) -> tuple[Any, Any]:
@@ -86,7 +87,8 @@ class _AuthoringPageBase(QWidget):
 
     def _error(self, exc: Exception) -> None:
         # Non-modal by design: a blocking dialog would hang headless/offscreen runs.
-        self.status_label.setText(f"Error: {exc}")
+        # Structured refusals (checklists, stale tokens) are rendered readably.
+        self.status_label.setText(describe_authoring_error(exc))
 
     def _refresh_records(self) -> None:
         try:
@@ -434,6 +436,7 @@ class ProgramBuilderPage(_AuthoringPageBase):
         actions.addWidget(self.note_input)
         root.addLayout(actions)
         self.status_label = QLabel("No Program selected.")
+        self.status_label.setWordWrap(True)
         root.addWidget(self.status_label)
         self._refresh_records()
 
@@ -866,6 +869,11 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         form = QFormLayout(create_box)
         self.title_input = QLineEdit()
         self.title_input.setPlaceholderText("Procedure title (required)")
+        self.purpose_input = QTextEdit()
+        self.purpose_input.setPlaceholderText(
+            "Purpose & scope (required before review submission; editable on a DRAFT revision)"
+        )
+        self.purpose_input.setMaximumHeight(64)
         self.code_input = QLineEdit()
         self.code_input.setPlaceholderText("Controlled code")
         self.author_input = QLineEdit()
@@ -877,6 +885,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         for name in sorted(PROCEDURE_TEMPLATES):
             self.template_combo.addItem(name, name)
         form.addRow("Title", self.title_input)
+        form.addRow("Purpose & scope", self.purpose_input)
         form.addRow("Code", self.code_input)
         form.addRow("Author", self.author_input)
         form.addRow("Well ID", self.well_input)
@@ -884,11 +893,14 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         create_row = QHBoxLayout()
         self.create_button = QPushButton("Create DRAFT")
         self.create_button.clicked.connect(self._create)
+        self.save_purpose_button = QPushButton("Save purpose & scope")
+        self.save_purpose_button.clicked.connect(self._save_purpose)
         self.generate_button = QPushButton("Generate from Program revision…")
         self.generate_button.clicked.connect(self._generate_from_program)
         self.refresh_button = QPushButton("Refresh list")
         self.refresh_button.clicked.connect(self._refresh_records)
         create_row.addWidget(self.create_button)
+        create_row.addWidget(self.save_purpose_button)
         create_row.addWidget(self.generate_button)
         create_row.addWidget(self.refresh_button)
         form.addRow(create_row)
@@ -1068,6 +1080,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         actions.addWidget(self.note_input)
         root.addLayout(actions)
         self.status_label = QLabel("No Procedure selected.")
+        self.status_label.setWordWrap(True)
         root.addWidget(self.status_label)
         self._refresh_records()
         self._reload_programs()
@@ -1092,6 +1105,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
                             "code": self.code_input.text().strip() or None,
                             "created_by": author,
                             "well_id": self.well_input.text().strip() or None,
+                            "description": self.purpose_input.toPlainText().strip(),
                         },
                     )
                 else:
@@ -1100,6 +1114,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
                         code=self.code_input.text().strip(),
                         created_by=author,
                         well_id=self.well_input.text().strip() or None,
+                        description=self.purpose_input.toPlainText().strip(),
                     )
                 self._program_id = record.id
                 self._record = repo.get_procedure(record.id)
@@ -1107,6 +1122,34 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             self._load_record_into_editor()
             self._notify(f"Created DRAFT Procedure rev {self._record.revision}.")
         except Exception as exc:  # noqa: BLE001
+            self._error(exc)
+
+    def _save_purpose(self) -> None:
+        """Edit record-level purpose/scope through the governed service boundary.
+
+        Only the current DRAFT revision may change it; the same freshness token and
+        DRAFT-only rules as every other authoring mutation apply.
+        """
+        if self._program_id is None:
+            self._notify("Open a DRAFT Procedure first.")
+            return
+        description = self.purpose_input.toPlainText().strip()
+        if not description:
+            self._notify("Purpose & scope cannot be empty before review submission.")
+            return
+        try:
+            with _workspace_session(self._workspace()) as session:
+                repo, service = self._services(session)
+                procedure = repo.get_procedure(self._program_id)
+                service.update_record_content(
+                    "procedure",
+                    procedure.id,
+                    expected_updated_at=self._token(session, procedure),
+                    changes={"description": description},
+                )
+            self._load_record_into_editor()
+            self._notify("Purpose & scope saved on the current DRAFT revision.")
+        except Exception as exc:  # noqa: BLE001 - surfaced to the user, not swallowed
             self._error(exc)
 
     def _generate_from_program(self) -> None:
@@ -1298,6 +1341,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             self._record = repo.get_procedure(self._program_id)
             steps = repo.list_procedure_steps(self._program_id)
             link = service.procedure_program_link(self._program_id)
+        self.purpose_input.setPlainText(self._record.description or "")
         generation = next(
             (
                 item
@@ -1743,6 +1787,7 @@ class SourceExtractionPage(QWidget):
         review_layout.addLayout(buttons)
         layout.addWidget(review_box)
         self.status_label = QLabel("No extraction run.")
+        self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
         self._record_id: str | None = None
 
@@ -1776,7 +1821,7 @@ class SourceExtractionPage(QWidget):
             self._reload_items()
             self.status_label.setText(f"DRAFT created from {document_id} with located items.")
         except Exception as exc:  # noqa: BLE001
-            self.status_label.setText(f"Error: {exc}")
+            self.status_label.setText(describe_authoring_error(exc))
 
     def _items(self) -> list[tuple[str, Any]]:
         if self._record_id is None:
@@ -1894,4 +1939,4 @@ class SourceExtractionPage(QWidget):
             self._load_item()
             self.status_label.setText(f"Decision '{decision}' recorded with locator provenance.")
         except Exception as exc:  # noqa: BLE001
-            self.status_label.setText(f"Error: {exc}")
+            self.status_label.setText(describe_authoring_error(exc))

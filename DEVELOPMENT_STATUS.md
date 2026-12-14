@@ -2,6 +2,8 @@
 
 > **Phase 2 addendum — 2026-12-13:** The owner explicitly started Phase 2 and delegated approval to this agent ("فاز دو رو شروع کن / من تایید رو بخودت سپردم / باید تایید شده بهم بدی"). Phase 2 implements the focused Prog-Proc v1 desktop shell from B-003 / PR #6: the launcher opens `MainWindow(navigation_mode="focused")`, which exposes only workspace, source/document, Program/Procedure Builder, template, export and provenance/audit navigation. Every legacy page is still constructed and importable, but DDR, mud, trajectory, review/intelligence, engineering-design and analytics rows are hidden from the default shell. Direct `MainWindow` construction keeps the historical full workbench for existing tests. The generated exception inventory was refreshed with the project tool because line numbers moved. See [`docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md`](docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md). Implementation and local checks are complete; exact-SHA Linux/Windows CI on the final pushed Phase 2 commit is recorded separately after push. Physical Windows 10/11 acceptance and the installer remain **NOT RUN / Phase 5**.
 
+> **Phase 3 addendum — 2026-12-13:** The owner said «نیازی ب گوگل درایو نیست همه کارها رو در گیت هابم انجام بده / ادامه بده», so the Phase 2 final CI report was delivered in a docs-only commit on this branch (no external storage) and a bounded Phase 3 slice was started from `docs/PHASE0_PRODUCTION_READINESS_AUDIT.md` B-004 / PR #7. It adds readable, bounded refusals for incomplete/stale/DRAFT-only authoring actions, a real Qt "Purpose & scope" editor for Procedure records (previously service-only), and focused-shell lifecycle smoke tests that drive the real `MainWindow(navigation_mode="focused")` through create → validate → submit → independent review → approve → revise → compare → export, plus exact Program-revision linking. No service rule, schema, migration, dependency pin, CI policy, owner decision or out-of-scope page was changed. See [`docs/mission-reports/PHASE3_PROGRAM_AUTHORING_2026-12-13.md`](docs/mission-reports/PHASE3_PROGRAM_AUTHORING_2026-12-13.md). Exact-SHA Linux/Windows CI on the final pushed Phase 3 commit is recorded separately on GitHub after push; this addendum does not claim it. Physical Windows 10/11 acceptance, installer, PostgreSQL, MinerU/OCR and field use remain **NOT RUN / NOT QUALIFIED / OWNER-GATED**.
+
 > **Phase 1 addendum — 2026-12-13:** This session runs on `arena/7d0bc413-prog-proc`, branched from `d601b016423481ca4be77a284eaa550cce5d790e` of `arena/5957b76d-prog-proc`. The handoff text names the parent branch; the user confirmed the active session branch and no branch switch was made. The baseline worktree was clean and `out/performance.json` was preserved unchanged. Exact-SHA CI for `d601b016...` was red for two independently evidenced reasons: a Qt launcher test selecting the wrong top-level widget, and upstream dependency-pin drift. The historical Windows `0xC0000005` failure on `317c553...` is bounded, not hidden. See [`docs/mission-reports/PHASE1_BASELINE_2026-12-13.md`](docs/mission-reports/PHASE1_BASELINE_2026-12-13.md). Phase 1 was qualified on final pushed SHA `2784beb88c131fb400f6ca28b864337a60591211` by Linux run `49123444332` and Windows run `49123444388`; see [`docs/mission-reports/PHASE1_FINAL_CI_2026-12-13.md`](docs/mission-reports/PHASE1_FINAL_CI_2026-12-13.md).
 
 Last updated: 2026-12-13 (Phase 2 focused-shell addendum; earlier dated addenda and the historical body are retained as written).
@@ -35,11 +37,15 @@ SHA and actual collected/passed/failed/error/skipped/xfail/xpass totals.
 2. Phase 1 product identity and launcher — **QUALIFIED** on final pushed SHA
    `2784beb88c131fb400f6ca28b864337a60591211`; exact-SHA Linux/Windows CI passed. The historical
    branch named below was the parent branch, not the active one.
-3. Phase 2 focused desktop shell for approved Program/Procedure workflows — implemented on the
-   active branch; default launcher navigation is limited to the approved scope while legacy pages
-   remain importable. Exact-SHA CI on the final Phase 2 commit is recorded separately.
-4. Program authoring, Procedure authoring, generic templates, and controlled DOCX/PDF export
-   milestones, each with separate acceptance evidence.
+3. Phase 2 focused desktop shell for approved Program/Procedure workflows — **QUALIFIED** on
+   final pushed SHA `7d8738faedd89cbb21c77415fe6271a3d538852a`; exact-SHA Linux/Windows CI is in
+   [`PHASE2_FINAL_CI_2026-12-13.md`](docs/mission-reports/PHASE2_FINAL_CI_2026-12-13.md), which
+   is now tracked on GitHub. Default launcher navigation is limited to the approved scope while
+   legacy pages remain importable.
+4. Phase 3 Program/Procedure authoring hardening — bounded B-004 slice implemented on the active
+   branch (readable refusals, Qt purpose/scope editor, focused-shell lifecycle smoke tests).
+   Remaining authoring, generic templates and controlled DOCX/PDF export milestones each require
+   separate acceptance evidence.
 5. Windows 10/11 64-bit EXE installer and clean-machine release-candidate acceptance.
 
 ## Phase 1 scope

@@ -6,6 +6,16 @@
 > are not exposed in v1 navigation. This is a shell/navigation change only. It does not qualify any
 > engineering method, controlled export, physical Windows workstation, installer, or field use.
 > See [`docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md`](docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md).
+> Phase 2 was qualified on `7d8738f...`; its exact-SHA CI report is now tracked in
+> [`docs/mission-reports/PHASE2_FINAL_CI_2026-12-13.md`](docs/mission-reports/PHASE2_FINAL_CI_2026-12-13.md).
+
+> **Phase 3 authoring-hardening slice — 2026-12-13:** a bounded B-004 slice adds readable/bounded
+> refusal text for structured authoring errors, a real Qt purpose/scope editor for Procedure
+> records, and focused-shell lifecycle smoke tests. It changes the authoring UI surface only: no
+> new engineering calculation, no new document class, no migration, no dependency-policy change,
+> no controlled-instruction generator and no qualification of export, physical Windows or field
+> use. Exact-SHA CI for the Phase 3 commit is recorded separately on GitHub. See
+> [`docs/mission-reports/PHASE3_PROGRAM_AUTHORING_2026-12-13.md`](docs/mission-reports/PHASE3_PROGRAM_AUTHORING_2026-12-13.md).
 
 ## Current authoritative state — engineering buildout baseline `dff0365af2e606a1dc0d08c75f1d86bb6f0aed96`; current exact-SHA evidence in the mission report
 
