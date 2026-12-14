@@ -94,35 +94,36 @@ to be found by somebody else.
 | `src/drilling_intelligence/search/index.py` | 1401 | `Exception` | reported | a malformed expression means "use the scan" |
 | `src/drilling_intelligence/search/service.py` | 615 | `Exception` | reported | a malformed record is reported, not fatal |
 | `src/drilling_intelligence/search/service.py` | 699 | `Exception` | reported | an unwritable data directory must not stop the app |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 144 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 221 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 479 | `Exception` | reported | surfaced to the user, not swallowed |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 526 | `Exception` | reported | panel degrades to a notice, never crashes the page |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 644 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 669 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 692 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 733 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 759 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 782 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 800 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 820 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 850 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1124 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1152 | `Exception` | reported | surfaced to the user, not swallowed |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1187 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1226 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1268 | `Exception` | reported | fail closed when current state cannot be read |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1285 | `Exception` | reported | panel degrades without losing visible policy status |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1329 | `Exception` | suppressed | no workspace yet |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1500 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1539 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1562 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1587 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1602 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1622 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1652 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1823 | `Exception` | reported | noqa marker |
-| `src/drilling_intelligence/ui/authoring_pages.py` | 1941 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 149 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 226 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 484 | `Exception` | reported | surfaced to the user, not swallowed |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 531 | `Exception` | reported | panel degrades to a notice, never crashes the page |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 649 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 674 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 697 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 738 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 764 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 787 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 805 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 825 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 855 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1129 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1157 | `Exception` | reported | surfaced to the user, not swallowed |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1192 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1231 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1273 | `Exception` | reported | fail closed when current state cannot be read |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1290 | `Exception` | reported | panel degrades without losing visible policy status |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1334 | `Exception` | suppressed | no workspace yet |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1505 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1544 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1567 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1592 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1607 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1627 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1657 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1745 | `Exception` | reported | displayed, not swallowed |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1851 | `Exception` | reported | noqa marker |
+| `src/drilling_intelligence/ui/authoring_pages.py` | 1969 | `Exception` | reported | noqa marker |
 | `src/drilling_intelligence/ui/batch_import_page.py` | 103 | `Exception` | reported | surfaced to the UI status line |
 | `src/drilling_intelligence/ui/batch_import_page.py` | 357 | `Exception` | re-raised |  |
 | `src/drilling_intelligence/ui/controller.py` | 105 | `Exception` | re-raised |  |
@@ -195,5 +196,5 @@ to be found by somebody else.
 | kind | count |
 | --- | --- |
 | re-raised | 18 |
-| reported | 124 |
+| reported | 125 |
 | suppressed | 39 |

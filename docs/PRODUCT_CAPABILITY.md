@@ -17,6 +17,16 @@
 > use. Exact-SHA CI for the Phase 3 commit is recorded separately on GitHub. See
 > [`docs/mission-reports/PHASE3_PROGRAM_AUTHORING_2026-12-13.md`](docs/mission-reports/PHASE3_PROGRAM_AUTHORING_2026-12-13.md).
 
+> **Phase 4 template-hardening slice — 2026-12-13:** a bounded B-005 / PR #9 slice adds
+> versioned professional Program/Procedure template metadata (explicit placeholders,
+> controlled-source requirements, approval blocks, export layout), a read-only Qt version
+> browser, and requirement provenance on created sections/steps. It is metadata and UI only:
+> no engineering value, operating instruction, calculation, schema, migration, dependency
+> policy, CI policy, owner decision or qualification of DOCX/PDF, physical Windows or field
+> use is added. Old template versions remain immutable and readable. Exact-SHA CI for the
+> Phase 4 commit is recorded separately on GitHub. See
+> [`docs/mission-reports/PHASE4_TEMPLATE_HARDENING_2026-12-13.md`](docs/mission-reports/PHASE4_TEMPLATE_HARDENING_2026-12-13.md).
+
 ## Current authoritative state — engineering buildout baseline `dff0365af2e606a1dc0d08c75f1d86bb6f0aed96`; current exact-SHA evidence in the mission report
 
 This is the current whole-product inventory for the active branch. Older status statements below are preserved as dated evidence only, not current claims. Authorized branch: `arena/5957b76d-prog-proc`; protected `main`: `85122e1a98087db4495b820a9a0ffae9009b7819`. This buildout advances the migration head to `0033`; exact-SHA Linux/Windows CI outcomes and tested SHA belong in the Persian mission report. Historical baseline runs are not qualification of mission changes. Qt-enabled CI validates only the tested UI/workbench suite; a local skip caused by missing Qt libraries is not a UI pass, and neither is physical desktop acceptance.

@@ -1,5 +1,19 @@
 # Phase 0 production-readiness audit for Prog-Proc
 
+> **Current implementation note — 2026-12-13:** B-003 / PR #6 was qualified on
+> `7d8738faedd89cbb21c77415fe6271a3d538852a`; B-004 / PR #7 received a bounded
+> authoring-hardening slice qualified on `9706554d36c43eafb08bd3d4d98d68ee997c012a`.
+> A bounded B-005 / PR #9 slice now implements the "keep the no-fake-values rule"
+> part of the template fix: version 2 of the professional 17-section Program and
+> 8-step operational Procedure templates adds explicit placeholders, controlled-source
+> requirements, approval blocks, export-layout metadata and a read-only Qt browser.
+> Old template versions remain immutable; creation still produces empty-content DRAFTs
+> with structural validation incomplete. Guided source import, final DOCX/PDF acceptance,
+> installer and physical Windows acceptance remain open. Exact-SHA CI for the final
+> Phase 4 commit is recorded separately on GitHub. See
+> [`PHASE4_TEMPLATE_HARDENING_2026-12-13.md`](mission-reports/PHASE4_TEMPLATE_HARDENING_2026-12-13.md).
+> The dated body below is historical and is not rewritten.
+
 Last updated: 2026-12-09
 Branch audited: `arena/5957b76d-prog-proc`
 Head audited: `8db5e2b8eeaeba080d19db52a7ec6f5662888431`
@@ -139,6 +153,8 @@ Evidence:
 Impact: this is safe and correct for v1 without company examples, but not enough for a final polished company-style document.
 
 Fix: keep the no-fake-values rule. Expand the generic template into a professional standard English document structure with placeholders, source requirements, approval blocks, and export layout metadata. Add company template later when supplied.
+
+**2026-12-13 bounded implementation:** the professional 17-section Program template and the 8-step operational Procedure template now have immutable v1/v2 versions. v2 supplies the placeholders, controlled-source requirements, approval blocks and export-layout metadata described above; the Qt Template Library browser displays them read-only and creation copies them into section/step provenance. No engineering values or operating instructions are supplied. Guided source import and company-supplied templates remain outside this slice.
 
 ### B-006 — Export code exists but final document acceptance is not proven
 

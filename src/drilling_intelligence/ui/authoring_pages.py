@@ -35,7 +35,12 @@ from ..core.errors import DrillingIntelligenceError
 from ..engineering.authoring import EngineeringAuthoringService
 from ..engineering.export import export_record
 from ..engineering.repository import EngineeringRepository
-from ..engineering.templates import PROCEDURE_TEMPLATES, PROGRAM_TEMPLATES, create_from_template
+from ..engineering.templates import (
+    PROCEDURE_TEMPLATES,
+    PROGRAM_TEMPLATES,
+    create_from_template,
+    format_template_version_summary,
+)
 from .authoring_errors import describe_authoring_error
 
 
@@ -1677,10 +1682,16 @@ class TemplateLibraryPage(QWidget):
         self.family_list.currentItemChanged.connect(lambda *_: self._load_family())
         layout.addWidget(self.family_list)
         self.version_list = QListWidget()
+        self.version_list.currentItemChanged.connect(lambda *_: self._load_version())
         layout.addWidget(self.version_list)
         self.detail_label = QLabel("Select a family.")
         self.detail_label.setWordWrap(True)
         layout.addWidget(self.detail_label)
+        layout.addWidget(QLabel("Selected version — structure-only requirements and layout:"))
+        self.version_detail = QTextEdit()
+        self.version_detail.setReadOnly(True)
+        self.version_detail.setPlainText("Select a version.")
+        layout.addWidget(self.version_detail)
         self.reload_button = QPushButton("Reload")
         self.reload_button.clicked.connect(self._reload)
         layout.addWidget(self.reload_button)
@@ -1691,6 +1702,7 @@ class TemplateLibraryPage(QWidget):
 
         self.family_list.clear()
         self.version_list.clear()
+        self.version_detail.setPlainText("Select a version.")
         families = list_template_families()
         for name, fam in sorted(families.items()):
             item = QListWidgetItem(
@@ -1706,6 +1718,7 @@ class TemplateLibraryPage(QWidget):
         self.version_list.clear()
         if item is None:
             self.detail_label.setText("Select a family.")
+            self.version_detail.setPlainText("Select a version.")
             return
         fam = list_template_families()[item.data(Qt.ItemDataRole.UserRole)]
         for v in fam["versions"]:
@@ -1716,6 +1729,21 @@ class TemplateLibraryPage(QWidget):
             f"Family {fam['family']}: {fam['description']} "
             f"Current version: v{fam['current_version']}. All versions immutable."
         )
+        if self.version_list.count():
+            self.version_list.setCurrentRow(0)
+
+    def _load_version(self) -> None:
+        family_item = self.family_list.currentItem()
+        version_item = self.version_list.currentItem()
+        if family_item is None or version_item is None:
+            self.version_detail.setPlainText("Select a version.")
+            return
+        family = family_item.data(Qt.ItemDataRole.UserRole)
+        version = version_item.data(Qt.ItemDataRole.UserRole)
+        try:
+            self.version_detail.setPlainText(format_template_version_summary(family, version))
+        except Exception as exc:  # noqa: BLE001 - displayed, not swallowed
+            self.version_detail.setPlainText(describe_authoring_error(exc))
 
 
 class SourceExtractionPage(QWidget):

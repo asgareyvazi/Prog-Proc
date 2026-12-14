@@ -469,7 +469,8 @@ def test_template_library_browser_shows_versioned_families(qt_app, workspace) ->
         assert page.family_list.count() == 3
         texts = [page.family_list.item(i).text() for i in range(page.family_list.count())]
         assert any("drilling_program" in t and "current v2" in t for t in texts)
-        assert any("professional_drilling_program" in t and "current v1" in t for t in texts)
+        assert any("professional_drilling_program" in t and "current v2" in t for t in texts)
+        assert any("operational_procedure" in t and "current v2" in t for t in texts)
         page.family_list.setCurrentRow(
             next(i for i in range(page.family_list.count()) if "drilling_program" in texts[i])
         )
@@ -477,6 +478,31 @@ def test_template_library_browser_shows_versioned_families(qt_app, workspace) ->
         assert any("v1 [SUPERSEDED]" in v for v in versions)
         assert any("v2 [CURRENT]" in v for v in versions)
         assert "immutable" in page.detail_label.text()
+
+        # B-005: selecting the professional v2 version exposes its read-only metadata.
+        professional_row = next(
+            i for i, text in enumerate(texts) if text.startswith("professional_drilling_program")
+        )
+        page.family_list.setCurrentRow(professional_row)
+        professional_versions = [
+            page.version_list.item(i).text() for i in range(page.version_list.count())
+        ]
+        assert any("v1 [SUPERSEDED]" in v for v in professional_versions)
+        assert any("v2 [CURRENT]" in v for v in professional_versions)
+        v2_row = next(i for i, text in enumerate(professional_versions) if "v2 [CURRENT]" in text)
+        page.version_list.setCurrentRow(v2_row)
+        detail = page.version_detail.toPlainText()
+        assert "professional_drilling_program_17_v2" in detail
+        assert "Source requirements:" in detail
+        assert "Approval blocks:" in detail
+        assert "Export layout:" in detail
+        assert "NO INFERRED VALUES" in detail
+        assert "Sections: 17; section requirements: 17" in detail
+        v1_row = next(
+            i for i, text in enumerate(professional_versions) if "v1 [SUPERSEDED]" in text
+        )
+        page.version_list.setCurrentRow(v1_row)
+        assert "(not recorded for this version)" in page.version_detail.toPlainText()
     finally:
         window.close()
 

@@ -10,6 +10,8 @@ produces a DRAFT with no inferred engineering content.
 
 from __future__ import annotations
 
+import json
+from copy import deepcopy
 from typing import Any
 
 from ..core.errors import ValidationError
@@ -346,13 +348,25 @@ TEMPLATE_FAMILIES: dict[str, dict[str, Any]] = {
     },
     "operational_procedure": {
         "family": "operational_procedure",
-        "description": "Operational procedure structure families.",
+        "description": (
+            "Operational procedure structure families. v2 adds explicit source requirements, "
+            "approval blocks and export layout metadata without adding operating content."
+        ),
         "versions": [
             {
                 "version": 1,
-                "status": "CURRENT",
+                "status": "SUPERSEDED",
                 "template": "standard_operational_procedure",
-                "note": "8-step skeleton with hold points.",
+                "note": "Original 8-step skeleton with hold points; immutable.",
+            },
+            {
+                "version": 2,
+                "status": "CURRENT",
+                "template": "standard_operational_procedure_v2",
+                "note": (
+                    "Professional 8-step skeleton with placeholders, source requirements, "
+                    "approval blocks and export layout metadata."
+                ),
             },
         ],
     },
@@ -360,14 +374,24 @@ TEMPLATE_FAMILIES: dict[str, dict[str, Any]] = {
         "family": "professional_drilling_program",
         "description": (
             "Professional 17-section (A-Q) drilling program structure. Structure only; "
-            "no engineering values are supplied by the template."
+            "no engineering values are supplied by the template. v2 adds explicit "
+            "source requirements, approval blocks and export layout metadata."
         ),
         "versions": [
             {
                 "version": 1,
-                "status": "CURRENT",
+                "status": "SUPERSEDED",
                 "template": "professional_drilling_program_17",
-                "note": "First release of the 17-section A-Q professional program skeleton.",
+                "note": "First release of the 17-section A-Q professional program skeleton; immutable.",
+            },
+            {
+                "version": 2,
+                "status": "CURRENT",
+                "template": "professional_drilling_program_17_v2",
+                "note": (
+                    "A-Q skeleton plus per-section placeholders, controlled-source "
+                    "requirements, approval blocks and DOCX/PDF layout metadata."
+                ),
             },
         ],
     },
@@ -399,6 +423,351 @@ PROGRAM_TEMPLATES["professional_drilling_program_17"] = {
         ("p_roles", "P - Roles, responsibilities and communications"),
         ("q_records", "Q - Records, closeout, revision history and approvals"),
     ],
+}
+
+#: B-005 / PR #9 bounded slice: professional template metadata. These are *requirements*
+#: and layout instructions, never engineering values, operating instructions, units,
+#: depths, durations, costs or safety wording. Actor strings remain unauthenticated.
+PROFESSIONAL_PLACEHOLDER_POLICY = (
+    "Every populated field must be entered by an author from a controlled source or an "
+    "explicit owner decision. PLACEHOLDER / AUTHOR INPUT REQUIRED text is structure, not "
+    "approved content, and must be replaced before review submission."
+)
+
+PROFESSIONAL_SOURCE_REQUIREMENTS: list[str] = [
+    "CONTROLLED SOURCE REQUIRED: a locator-backed source or explicit owner decision for "
+    "every populated engineering value, instruction, role, limit and acceptance criterion.",
+    "NO INFERRED VALUES: the template supplies no depths, units, mud properties, durations, "
+    "costs, pressures, volumes, safety wording or operating limits.",
+    "ATTRIBUTION IS NOT AUTHENTICATION: prepared/checked/approved actor strings are "
+    "declarations; approval authority and segregation remain owner-gated.",
+]
+
+PROFESSIONAL_APPROVAL_BLOCKS: list[dict[str, str]] = [
+    {
+        "role": "Prepared by",
+        "requirement": "AUTHOR INPUT REQUIRED: recorded author attribution (not authentication).",
+    },
+    {
+        "role": "Checked by",
+        "requirement": "OWNER DECISION REQUIRED: independent reviewer policy and identity.",
+    },
+    {
+        "role": "Approved by",
+        "requirement": "OWNER DECISION REQUIRED: approval authority, reason and exact revision.",
+    },
+]
+
+PROFESSIONAL_PROGRAM_EXPORT_LAYOUT: dict[str, Any] = {
+    "cover_page": (
+        "REQUIRED: controlled title, code, revision, lifecycle status, well/field identity "
+        "and DRAFT watermark until approved; author input only."
+    ),
+    "revision_table": "REQUIRED: revision, date, author, reviewer and decision reason; author input only.",
+    "approval_table": "REQUIRED: prepared/checked/approved blocks; no name or signature inferred.",
+    "source_register": "REQUIRED: controlled source per populated section; no inferred citations.",
+    "table_of_contents": "REQUIRED: lettered sections A-Q with explicit placeholder state.",
+    "section_page_breaks": "A, D, J and Q start a new page in DOCX/PDF when available.",
+    "appendices": "Source register, revision history, approval blocks and outstanding owner decisions.",
+    "draft_watermark_until_approved": True,
+    "no_inferred_engineering_values": True,
+}
+
+PROFESSIONAL_PROCEDURE_EXPORT_LAYOUT: dict[str, Any] = {
+    "cover_page": (
+        "REQUIRED: controlled title, code, revision, linked exact Program revision, status "
+        "and DRAFT watermark until approved; author input only."
+    ),
+    "revision_table": "REQUIRED: revision, date, author, reviewer and decision reason; author input only.",
+    "approval_table": "REQUIRED: prepared/checked/approved blocks; no name or signature inferred.",
+    "source_register": "REQUIRED: controlled source per step and per transferred Program value.",
+    "hold_point_marker": "REQUIRED: explicit hold-point column in step table; no hold point inferred.",
+    "step_table": "Sequence, title, responsible role, instructions, acceptance, records, source.",
+    "draft_watermark_until_approved": True,
+    "no_inferred_operating_instructions": True,
+}
+
+PROFESSIONAL_PROGRAM_SECTION_REQUIREMENTS: dict[str, dict[str, Any]] = {
+    "a_cover": {
+        "placeholder": (
+            "AUTHOR INPUT REQUIRED: document title, controlled code, revision, well/field "
+            "identity, author and reviewer attribution."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: document-control register or owner-approved numbering policy.",
+            "CONTROLLED SOURCE REQUIRED: well/field identity and revision history.",
+        ],
+        "approval_required": True,
+    },
+    "b_design_basis": {
+        "placeholder": "AUTHOR INPUT REQUIRED: design-basis statement and controlled references.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: owner-approved design basis and reference versions.",
+            "CONTROLLED SOURCE REQUIRED: regulatory/company standard identifiers, if applicable.",
+        ],
+        "approval_required": True,
+    },
+    "c_well_profile": {
+        "placeholder": "AUTHOR INPUT REQUIRED: well profile, prognosis and explicit units.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: surveyed/approved well geometry and datum policy.",
+            "CONTROLLED SOURCE REQUIRED: prognosis basis; no trajectory uncertainty inferred.",
+        ],
+        "approval_required": True,
+    },
+    "d_hole_casing": {
+        "placeholder": "AUTHOR INPUT REQUIRED: hole and casing schedule with explicit units and sources.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: casing design basis and setting-depth decision.",
+            "CONTROLLED SOURCE REQUIRED: hole-size and casing-grade records.",
+        ],
+        "approval_required": True,
+    },
+    "e_mud": {
+        "placeholder": "AUTHOR INPUT REQUIRED: mud program targets, ranges, units and sources.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: approved mud program or laboratory basis.",
+            "CONTROLLED SOURCE REQUIRED: pressure-window and environmental constraints.",
+        ],
+        "approval_required": True,
+    },
+    "f_bit_bha": {
+        "placeholder": "AUTHOR INPUT REQUIRED: bit and BHA selection with exact component references.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: BHA tally and component inspection records.",
+            "CONTROLLED SOURCE REQUIRED: bit selection basis and offset records.",
+        ],
+        "approval_required": True,
+    },
+    "g_hydraulics": {
+        "placeholder": (
+            "AUTHOR INPUT REQUIRED: hydraulics plan and limits; calculation method remains "
+            "OWNER-GATED / NOT QUALIFIED until separately approved."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: owner-approved hydraulics method and reference vectors.",
+            "CONTROLLED SOURCE REQUIRED: pump, fluid and geometry inputs; no value inferred.",
+        ],
+        "approval_required": True,
+    },
+    "h_survey": {
+        "placeholder": "AUTHOR INPUT REQUIRED: survey program, intervals and quality requirements.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: survey plan and tool/error-model policy.",
+            "CONTROLLED SOURCE REQUIRED: coordinate/north/datum policy; anti-collision NOT IMPLEMENTED.",
+        ],
+        "approval_required": True,
+    },
+    "i_cementing": {
+        "placeholder": "AUTHOR INPUT REQUIRED: cementing program, volumes, rates and acceptance basis.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: owner-approved cement-volume method and inputs.",
+            "CONTROLLED SOURCE REQUIRED: slurry, spacer and displacement records.",
+        ],
+        "approval_required": True,
+    },
+    "j_well_control": {
+        "placeholder": (
+            "AUTHOR INPUT REQUIRED: well-control references and barriers; NO kill-sheet or "
+            "operating instruction is generated by the template."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: approved well-control procedure and equipment test records.",
+            "CONTROLLED SOURCE REQUIRED: pressure/limit basis; no kill method inferred.",
+        ],
+        "approval_required": True,
+    },
+    "k_hse": {
+        "placeholder": "AUTHOR INPUT REQUIRED: HSE controls, permits and explicit source references.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: HSE plan, permits and barrier references.",
+            "CONTROLLED SOURCE REQUIRED: risk matrix policy remains OWNER-GATED.",
+        ],
+        "approval_required": True,
+    },
+    "l_risks": {
+        "placeholder": "AUTHOR INPUT REQUIRED: risk register entries and controlled response references.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: risk register and owner-approved scoring policy.",
+            "CONTROLLED SOURCE REQUIRED: contingency references; no response action inferred.",
+        ],
+        "approval_required": True,
+    },
+    "m_time_cost": {
+        "placeholder": "AUTHOR INPUT REQUIRED: time and cost estimate with explicit basis and currency.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: AFE/cost basis and owner-approved financial policy.",
+            "CONTROLLED SOURCE REQUIRED: schedule basis; no duration inferred.",
+        ],
+        "approval_required": True,
+    },
+    "n_logistics": {
+        "placeholder": "AUTHOR INPUT REQUIRED: logistics, contingencies and responsible parties.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: logistics plan and contingency references.",
+            "CONTROLLED SOURCE REQUIRED: supplier/equipment readiness records.",
+        ],
+        "approval_required": True,
+    },
+    "o_ddr": {
+        "placeholder": "AUTHOR INPUT REQUIRED: DDR reconciliation and reporting requirements.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: DDR reporting standard and reconciliation policy.",
+            "CONTROLLED SOURCE REQUIRED: plan-vs-actual basis; no automatic reconciliation inferred.",
+        ],
+        "approval_required": True,
+    },
+    "p_roles": {
+        "placeholder": "AUTHOR INPUT REQUIRED: roles, responsibilities and communications matrix.",
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: owner-approved responsibility matrix.",
+            "CONTROLLED SOURCE REQUIRED: communication protocol; no role assigned by template.",
+        ],
+        "approval_required": True,
+    },
+    "q_records": {
+        "placeholder": (
+            "AUTHOR INPUT REQUIRED: records, closeout, revision history and approval blocks."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: record-retention and closeout policy.",
+            "CONTROLLED SOURCE REQUIRED: revision history and approval authority policy.",
+        ],
+        "approval_required": True,
+    },
+}
+
+PROFESSIONAL_PROCEDURE_STEP_REQUIREMENTS: list[dict[str, Any]] = [
+    {
+        "title": "Scope and applicability",
+        "hold_point": False,
+        "instructions_placeholder": (
+            "PLACEHOLDER - AUTHOR INPUT REQUIRED: controlled scope, applicability and limits."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: approved scope statement and linked Program revision."
+        ],
+        "records_required": "AUTHOR INPUT REQUIRED: scope approval record.",
+    },
+    {
+        "title": "Roles and responsibilities",
+        "hold_point": False,
+        "instructions_placeholder": (
+            "PLACEHOLDER - AUTHOR INPUT REQUIRED: named roles and responsibilities from an "
+            "owner-approved matrix; actor strings are not authentication."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: owner-approved responsibility matrix."
+        ],
+        "records_required": "AUTHOR INPUT REQUIRED: role assignment record.",
+    },
+    {
+        "title": "Preconditions and permits",
+        "hold_point": True,
+        "instructions_placeholder": (
+            "PLACEHOLDER - AUTHOR INPUT REQUIRED: preconditions, permits and verification "
+            "evidence from controlled sources."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: permit-to-work and precondition checklist.",
+            "CONTROLLED SOURCE REQUIRED: equipment/test status records.",
+        ],
+        "records_required": "AUTHOR INPUT REQUIRED: permit and precondition verification record.",
+    },
+    {
+        "title": "Equipment and materials",
+        "hold_point": False,
+        "instructions_placeholder": (
+            "PLACEHOLDER - AUTHOR INPUT REQUIRED: equipment, materials and inspection status "
+            "from controlled records; no value inferred."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: equipment list, certification and inspection records."
+        ],
+        "records_required": "AUTHOR INPUT REQUIRED: equipment readiness record.",
+    },
+    {
+        "title": "Execution steps",
+        "hold_point": True,
+        "instructions_placeholder": (
+            "PLACEHOLDER - AUTHOR INPUT REQUIRED: controlled source-backed operating "
+            "instructions; NO instruction is generated by the template."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: approved operating procedure or owner decision.",
+            "CONTROLLED SOURCE REQUIRED: parameter/limit basis; no engineering value inferred.",
+        ],
+        "records_required": "AUTHOR INPUT REQUIRED: execution and hold-point sign-off record.",
+    },
+    {
+        "title": "Acceptance criteria and verification",
+        "hold_point": True,
+        "instructions_placeholder": (
+            "PLACEHOLDER - AUTHOR INPUT REQUIRED: acceptance criteria, limits and verification "
+            "method from controlled sources."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: owner-approved acceptance limits and test method."
+        ],
+        "records_required": "AUTHOR INPUT REQUIRED: verification record and reviewer attribution.",
+    },
+    {
+        "title": "Contingency and stop-work",
+        "hold_point": True,
+        "instructions_placeholder": (
+            "PLACEHOLDER - AUTHOR INPUT REQUIRED: contingency and stop-work references from "
+            "controlled sources; no response action inferred."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: approved contingency plan and stop-work authority."
+        ],
+        "records_required": "AUTHOR INPUT REQUIRED: contingency activation record.",
+    },
+    {
+        "title": "Records and close-out",
+        "hold_point": False,
+        "instructions_placeholder": (
+            "PLACEHOLDER - AUTHOR INPUT REQUIRED: close-out, record retention and handover "
+            "requirements from controlled sources."
+        ),
+        "source_requirements": [
+            "CONTROLLED SOURCE REQUIRED: record-retention and handover policy."
+        ],
+        "records_required": "AUTHOR INPUT REQUIRED: close-out and handover record.",
+    },
+]
+
+#: B-005 v2: same immutable A-Q structure, enriched with explicit placeholders, source
+#: requirements, approval blocks and export layout metadata. Section content remains empty.
+PROGRAM_TEMPLATES["professional_drilling_program_17_v2"] = {
+    "metadata_version": 2,
+    "description": (
+        "Professional drilling program skeleton, v2: 17 lettered sections A-Q with "
+        "per-section placeholders, controlled-source requirements, approval blocks and "
+        "export layout metadata. Structure only; no engineering values are supplied."
+    ),
+    "sections": list(PROGRAM_TEMPLATES["professional_drilling_program_17"]["sections"]),
+    "section_metadata": deepcopy(PROFESSIONAL_PROGRAM_SECTION_REQUIREMENTS),
+    "placeholder_policy": PROFESSIONAL_PLACEHOLDER_POLICY,
+    "source_requirements": deepcopy(PROFESSIONAL_SOURCE_REQUIREMENTS),
+    "approval_blocks": deepcopy(PROFESSIONAL_APPROVAL_BLOCKS),
+    "export_layout": deepcopy(PROFESSIONAL_PROGRAM_EXPORT_LAYOUT),
+}
+
+#: B-005 v2: same 8-step operational skeleton with explicit required inputs and layout
+#: metadata. Instructions remain placeholders; no operating content is generated.
+PROCEDURE_TEMPLATES["standard_operational_procedure_v2"] = {
+    "metadata_version": 2,
+    "description": (
+        "Standard operational procedure skeleton, v2: scope, roles, preconditions, ordered "
+        "steps, hold points, acceptance, contingency and records with explicit source "
+        "requirements, approval blocks and export layout metadata. Structure only."
+    ),
+    "steps": deepcopy(PROFESSIONAL_PROCEDURE_STEP_REQUIREMENTS),
+    "placeholder_policy": PROFESSIONAL_PLACEHOLDER_POLICY,
+    "source_requirements": deepcopy(PROFESSIONAL_SOURCE_REQUIREMENTS),
+    "approval_blocks": deepcopy(PROFESSIONAL_APPROVAL_BLOCKS),
+    "export_layout": deepcopy(PROFESSIONAL_PROCEDURE_EXPORT_LAYOUT),
 }
 
 #: Families that belong to each normalized record kind.
@@ -474,6 +843,110 @@ def resolve_template_version(family: str, version: int | None = None) -> dict[st
             )
         chosen = matches[0]
     return {**chosen, "superseded": chosen["status"] != "CURRENT", "immutable": True}
+
+
+def describe_template_version(family: str, version: int | None = None) -> dict[str, Any]:
+    """Return a read-only description of one immutable template version.
+
+    The returned ``spec`` is a deep copy: UI and CLI consumers may display it but cannot
+    mutate the code-owned catalogue. ``metadata`` is a bounded projection of the B-005
+    requirements (placeholders, source requirements, approval blocks, export layout).
+    """
+    resolved = resolve_template_version(family, version)
+    template_name = str(resolved["template"])
+    if template_name in PROGRAM_TEMPLATES:
+        catalog = PROGRAM_TEMPLATES
+    elif template_name in PROCEDURE_TEMPLATES:
+        catalog = PROCEDURE_TEMPLATES
+    else:
+        raise ValidationError(
+            "resolved template is missing from the catalogue",
+            family=family,
+            version=resolved["version"],
+            template=template_name,
+        )
+    spec = deepcopy(catalog[template_name])
+    section_metadata = spec.get("section_metadata", {})
+    steps = spec.get("steps", [])
+    metadata: dict[str, Any] = {
+        "placeholder_policy": spec.get("placeholder_policy", ""),
+        "source_requirements": deepcopy(spec.get("source_requirements", [])),
+        "approval_blocks": deepcopy(spec.get("approval_blocks", [])),
+        "export_layout": deepcopy(spec.get("export_layout", {})),
+        "section_count": len(spec.get("sections", [])),
+        "step_count": len(steps),
+        "section_requirement_count": len(section_metadata),
+        "step_requirement_count": sum(
+            1 for step in steps if isinstance(step, dict) and step.get("source_requirements")
+        ),
+        "metadata_version": spec.get("metadata_version", 1),
+    }
+    return {
+        **resolved,
+        "family": family,
+        "definition_hash": template_definition_hash(spec),
+        "spec": spec,
+        "metadata": metadata,
+    }
+
+
+def _format_metadata_value(value: Any, indent: str = "  ") -> list[str]:
+    if isinstance(value, dict):
+        return [
+            f"{indent}- {key}: {json.dumps(item, ensure_ascii=False, sort_keys=True, default=str)}"
+            for key, item in sorted(value.items())
+        ]
+    if isinstance(value, list):
+        return [
+            f"{indent}- {json.dumps(item, ensure_ascii=False, sort_keys=True, default=str) if isinstance(item, (dict, list)) else item}"
+            for item in value
+        ]
+    return [f"{indent}{value}"]
+
+
+def format_template_version_summary(family: str, version: int | None = None) -> str:
+    """Plain-text, read-only summary for the Qt Template Library browser."""
+    described = describe_template_version(family, version)
+    spec = described["spec"]
+    metadata = described["metadata"]
+    lines = [
+        f"Template: {described['template']}",
+        f"Family: {described['family']} — v{described['version']} [{described['status']}]",
+        f"Immutable: {described['immutable']}; superseded: {described['superseded']}",
+        f"Definition SHA-256: {described['definition_hash']}",
+        f"Metadata version: {metadata['metadata_version']}",
+        "",
+        f"Description: {spec.get('description', '(not recorded)')}",
+        "",
+        "Placeholder policy:",
+        *_format_metadata_value(metadata["placeholder_policy"] or "(not recorded)"),
+        "",
+        "Source requirements:",
+        *(
+            _format_metadata_value(metadata["source_requirements"])
+            if metadata["source_requirements"]
+            else ["  - (not recorded for this version)"]
+        ),
+        "",
+        "Approval blocks:",
+        *(
+            _format_metadata_value(metadata["approval_blocks"])
+            if metadata["approval_blocks"]
+            else ["  - (not recorded for this version)"]
+        ),
+        "",
+        "Export layout:",
+        *(
+            _format_metadata_value(metadata["export_layout"])
+            if metadata["export_layout"]
+            else ["  - (not recorded for this version)"]
+        ),
+        "",
+        f"Sections: {metadata['section_count']}; section requirements: "
+        f"{metadata['section_requirement_count']}",
+        f"Steps: {metadata['step_count']}; step requirements: {metadata['step_requirement_count']}",
+    ]
+    return "\n".join(lines)
 
 
 _KIND_ALIASES = {
@@ -596,8 +1069,9 @@ def create_from_template(
 
     ``content`` supplies the operator-entered identity fields (title, code, well, author).
     No template field is ever written as engineering content: sections are created with
-    ``completion_state=OWNER_DECISION_REQUIRED`` and empty content, steps with empty
-    instructions and no acceptance criteria.
+    ``completion_state=OWNER_DECISION_REQUIRED`` and empty content, steps with placeholder
+    instructions and no acceptance criteria. B-005 v2 templates additionally copy their
+    *requirements* into section/step provenance; those requirements are not content.
     """
     singular = normalize_kind(kind)
     resolved = resolve_template_for_create(singular, template_name, template_version)
@@ -635,7 +1109,15 @@ def create_from_template(
             provenance=provenance,
         )
         token = service._token(record)
+        section_metadata = spec.get("section_metadata", {})
         for sequence, (_key, section_title) in enumerate(spec["sections"], start=1):
+            section_provenance: dict[str, Any] = {
+                "template": template_name,
+                "section_key": _key,
+            }
+            requirements = section_metadata.get(_key)
+            if requirements:
+                section_provenance["template_requirements"] = deepcopy(requirements)
             service.add_program_section(
                 record.id,
                 expected_updated_at=token,
@@ -645,7 +1127,7 @@ def create_from_template(
                 content="",
                 completion_state="OWNER_DECISION_REQUIRED",
                 origin="TEMPLATE",
-                provenance=[{"template": template_name, "section_key": _key}],
+                provenance=[section_provenance],
             )
             token = service._token(record)
     else:
@@ -664,14 +1146,25 @@ def create_from_template(
         )
         token = service._token(record)
         for sequence, step_spec in enumerate(spec["steps"], start=1):
+            instructions = str(step_spec.get("instructions_placeholder") or STEP_PLACEHOLDER)
+            step_provenance: dict[str, Any] = {
+                "template": template_name,
+                "step": step_spec["title"],
+            }
+            if step_spec.get("source_requirements") or step_spec.get("records_required"):
+                step_provenance["template_requirements"] = {
+                    "placeholder": instructions,
+                    "source_requirements": deepcopy(step_spec.get("source_requirements", [])),
+                    "records_required": step_spec.get("records_required"),
+                }
             service.add_procedure_step(
                 record.id,
                 expected_updated_at=token,
                 sequence=sequence,
                 title=step_spec["title"],
-                instructions=STEP_PLACEHOLDER,
+                instructions=instructions,
                 hold_point=bool(step_spec.get("hold_point", False)),
-                provenance=[{"template": template_name, "step": step_spec["title"]}],
+                provenance=[step_provenance],
             )
             token = service._token(record)
     service.session.flush()

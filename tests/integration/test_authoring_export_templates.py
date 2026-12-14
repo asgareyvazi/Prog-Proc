@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -15,8 +16,12 @@ from drilling_intelligence.engineering.repository import EngineeringRepository
 from drilling_intelligence.engineering.templates import (
     PROCEDURE_TEMPLATES,
     PROGRAM_TEMPLATES,
+    TEMPLATE_FAMILIES,
     create_from_template,
+    describe_template_version,
     list_templates,
+    resolve_template_version,
+    template_definition_hash,
 )
 from drilling_intelligence.wells.repository import WellRepository
 
@@ -183,6 +188,10 @@ def test_list_templates_covers_both_kinds() -> None:
     procedures = list_templates("procedures")
     assert "standard_drilling_program" in programs
     assert "standard_operational_procedure" in procedures
+    assert "professional_drilling_program_17_v2" in programs
+    assert "standard_operational_procedure_v2" in procedures
+    assert programs["professional_drilling_program_17_v2"]["metadata_version"] == 2
+    assert procedures["standard_operational_procedure_v2"]["metadata_version"] == 2
     with pytest.raises(ValidationError, match="kind must be one of"):
         list_templates("widgets")
 
@@ -571,6 +580,16 @@ def test_template_governance_rejects_mismatched_family_version(session, hierarch
     # default resolution picks the actual CURRENT version (v2)
     resolved = resolve_template_for_create("program", "standard_drilling_program_v2")
     assert resolved["version"] == 2 and resolved["status"] == "CURRENT"
+    # B-005 v2 professional/procedure templates are the CURRENT versions; v1 stays readable.
+    professional = resolve_template_for_create("program", "professional_drilling_program_17_v2")
+    assert professional["version"] == 2 and professional["status"] == "CURRENT"
+    assert professional["family"] == "professional_drilling_program"
+    old_professional = resolve_template_for_create("program", "professional_drilling_program_17", 1)
+    assert old_professional["version"] == 1
+    assert old_professional["status"] == "SUPERSEDED"
+    procedure = resolve_template_for_create("procedure", "standard_operational_procedure_v2")
+    assert procedure["version"] == 2 and procedure["status"] == "CURRENT"
+    assert procedure["family"] == "operational_procedure"
 
 
 def test_extraction_disposition_states_are_explicit(session, hierarchy, tmp_path) -> None:
@@ -834,3 +853,128 @@ def test_procedure_export_includes_completion_state_in_all_formats(
     step = service.repository.list_procedure_steps(fresh.id)[0]
     assert step.completion_state == "TECHNICALLY_REVIEWED"
     assert step.source_reference == "C:\\synthetic\\fixture\\src.pdf"
+
+
+def test_professional_program_v2_creates_requirements_without_inferring_content(
+    session, hierarchy
+) -> None:
+    """B-005 v2 metadata travels in provenance; section content stays empty."""
+    repo = EngineeringRepository(session)
+    service = EngineeringAuthoringService(session)
+    record = create_from_template(
+        service,
+        "program",
+        "professional_drilling_program_17_v2",
+        content={
+            "title": "Professional v2 program",
+            "author": "author-a",
+            "well_id": hierarchy["well"].id,
+            "code": "TPL-PRO-V2",
+        },
+    )
+    assert record.origin == "TEMPLATE"
+    assert record.provenance[0]["template_version"] == 2
+    assert record.provenance[0]["template_status"] == "CURRENT"
+    assert (
+        record.provenance[0]["template_definition_hash"]
+        == describe_template_version("professional_drilling_program", 2)["definition_hash"]
+    )
+
+    sections = repo.list_program_sections(record.id)
+    assert len(sections) == 17
+    assert [s.section_key for s in sections] == [
+        key for key, _title in PROGRAM_TEMPLATES["professional_drilling_program_17_v2"]["sections"]
+    ]
+    for section in sections:
+        assert section.content == ""
+        assert section.completion_state == "OWNER_DECISION_REQUIRED"
+        assert "AUTHOR INPUT REQUIRED" not in section.content
+        requirements = section.provenance[0]["template_requirements"]
+        assert "AUTHOR INPUT REQUIRED" in requirements["placeholder"]
+        assert requirements["source_requirements"]
+        assert requirements["approval_required"] is True
+    assert service.validate_program(record.id)["ready_for_review"] is False
+
+
+def test_operational_procedure_v2_creates_placeholders_and_requirement_provenance(
+    session, hierarchy
+) -> None:
+    """B-005 v2 procedure steps remain incomplete until controlled content is entered."""
+    repo = EngineeringRepository(session)
+    service = EngineeringAuthoringService(session)
+    record = create_from_template(
+        service,
+        "procedure",
+        "standard_operational_procedure_v2",
+        content={
+            "title": "Professional v2 procedure",
+            "created_by": "author-a",
+            "well_id": hierarchy["well"].id,
+        },
+    )
+    assert record.provenance[0]["template_version"] == 2
+    assert record.provenance[0]["template_status"] == "CURRENT"
+    steps = repo.list_procedure_steps(record.id)
+    assert len(steps) == 8
+    for step in steps:
+        assert step.instructions.startswith("PLACEHOLDER")
+        assert "AUTHOR INPUT REQUIRED" in step.instructions
+        assert "CONTROLLED SOURCE REQUIRED" not in step.instructions
+        assert step.responsible_role in (None, "")
+        assert step.acceptance_criteria in (None, "")
+        requirements = step.provenance[0]["template_requirements"]
+        assert requirements["placeholder"] == step.instructions
+        assert requirements["source_requirements"]
+        assert "AUTHOR INPUT REQUIRED" in requirements["records_required"]
+    assert service.validate_procedure(record.id)["ready_for_review"] is False
+
+
+def test_superseded_template_record_is_not_mutated_by_a_new_catalog_version(
+    session, hierarchy, monkeypatch
+) -> None:
+    """Adding a newer template version never rewrites an older record's provenance."""
+    repo = EngineeringRepository(session)
+    service = EngineeringAuthoringService(session)
+    old_record = create_from_template(
+        service,
+        "program",
+        "professional_drilling_program_17",
+        content={
+            "title": "Immutable v1 program",
+            "author": "author-a",
+            "well_id": hierarchy["well"].id,
+            "code": "TPL-PRO-V1",
+        },
+    )
+    old_hash = old_record.provenance[0]["template_definition_hash"]
+    old_sections = [s.title for s in repo.list_program_sections(old_record.id)]
+    assert old_hash == template_definition_hash(
+        PROGRAM_TEMPLATES["professional_drilling_program_17"]
+    )
+
+    # Simulate a future template release without editing the repository's code-owned spec.
+    family = copy.deepcopy(TEMPLATE_FAMILIES["professional_drilling_program"])
+    for version in family["versions"]:
+        if version["status"] == "CURRENT":
+            version["status"] = "SUPERSEDED"
+    family["versions"].append(
+        {
+            "version": 3,
+            "status": "CURRENT",
+            "template": "professional_drilling_program_17_v3",
+            "note": "Synthetic future release for immutability test.",
+        }
+    )
+    monkeypatch.setitem(TEMPLATE_FAMILIES, "professional_drilling_program", family)
+    monkeypatch.setitem(
+        PROGRAM_TEMPLATES,
+        "professional_drilling_program_17_v3",
+        copy.deepcopy(PROGRAM_TEMPLATES["professional_drilling_program_17_v2"]),
+    )
+    assert resolve_template_version("professional_drilling_program")["version"] == 3
+
+    # The older record still carries its original definition hash and copied structure.
+    reread = repo.get_program(old_record.id)
+    assert reread.provenance[0]["template_definition_hash"] == old_hash
+    assert [s.title for s in repo.list_program_sections(reread.id)] == old_sections
+    assert len(repo.list_program_sections(reread.id)) == 17

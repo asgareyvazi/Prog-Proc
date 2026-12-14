@@ -1,5 +1,14 @@
 # Engineering Program and Procedure Capability Plan
 
+> **2026-12-13 bounded template update:** the acceptance-matrix "Templates" row now has a
+> versioned, content-only implementation for the professional Program and operational
+> Procedure skeletons. v1 definitions remain immutable/readable; v2 adds explicit
+> placeholders, controlled-source requirements, approval blocks and export-layout
+> metadata without adding engineering values or controlled operating instructions.
+> Creating from either version still copies structure only and leaves DRAFT validation
+> incomplete. This does not close MVP-3/4/6 content, calculation or export qualification.
+> See `docs/mission-reports/PHASE4_TEMPLATE_HARDENING_2026-12-13.md`.
+
 **Baseline for this mission:** authorized branch `arena/5957b76d-prog-proc` is based on remote SHA `d11b12510017274adf0cf5488ccfff3bf075211b`. Historical exact-SHA Linux run `47489098931` and Windows run `47489098985` succeeded on that baseline (Linux: 15 jobs succeeded, optional replay skipped; Windows: 14 jobs succeeded). Linux CPython 3.11/3.14 each reported 3,134 collected / 3,043 passed / 91 skipped; Ubuntu 26.04 CPython 3.14 reported 3,134 / 3,133 / 1; Windows CPython 3.11/3.14 each reported 3,134 / 3,037 / 97. These historical runs establish baseline only and do not qualify mission changes. Qt-enabled CI validates only the tested UI/workbench suites; local UI tests that skip for missing `libGL.so.1` are not a pass, and neither is physical desktop acceptance. Final qualification must identify the exact code SHA and fresh Linux/Windows run IDs.
 
 The baseline contains NPT lifecycle migration `0032` with append-only attributed events and SQLite transition/audit guards, plus `survey.minimum_curvature` V1 with persisted inputs/outputs, source lineage, and explicit `NOT_QUALIFIED` status. It does not implement ISCWSA survey uncertainty, anti-collision, toolface, or approved field-design qualification. The current mission adds audit events for exact Program-link changes, makes stale-link reads projection-only, and includes explicit MISSING entries for absent canonical Program sections in generated source maps. These changes are not yet CI-qualified; historical baseline runs do not qualify them. Qualification must be reported against the exact SHA.
