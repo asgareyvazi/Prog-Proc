@@ -27,6 +27,20 @@
 > Phase 4 commit is recorded separately on GitHub. See
 > [`docs/mission-reports/PHASE4_TEMPLATE_HARDENING_2026-12-13.md`](docs/mission-reports/PHASE4_TEMPLATE_HARDENING_2026-12-13.md).
 
+> **Phase 5 guided-source-import slice — 2026-12-13:** a bounded B-005 / PR #9 continuation
+> adds native local-file extraction to the Qt Source Extraction page for text/markdown/log,
+> CSV/TSV, text-layer PDF, DOCX and XLSX/XLSM/XLTX/XLTM. Candidates become
+> `EXTRACTED_UNVERIFIED` Program/Procedure DRAFT items with SHA-256-verified local-file
+> provenance and an explicit empty registered-document version id; accept/edit/reject is
+> dispatched to a local-file decision path and the source pane re-hashes the physical bytes.
+> This is not OCR, MinerU, a network service, a registered document version, an inferred
+> engineering value, a controlled operating instruction or a completed import wizard for every
+> company format. The legacy registered-document path, schema, migrations, dependency
+> ranges/policy, CI policy and owner gates are unchanged; only the generated audit pins were
+> renewed with the official tool after upstream drift. Exact-SHA CI for the Phase 5 commit is
+> recorded separately on GitHub. See
+> [`docs/mission-reports/PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md`](mission-reports/PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md).
+
 ## Current authoritative state — engineering buildout baseline `dff0365af2e606a1dc0d08c75f1d86bb6f0aed96`; current exact-SHA evidence in the mission report
 
 This is the current whole-product inventory for the active branch. Older status statements below are preserved as dated evidence only, not current claims. Authorized branch: `arena/5957b76d-prog-proc`; protected `main`: `85122e1a98087db4495b820a9a0ffae9009b7819`. This buildout advances the migration head to `0033`; exact-SHA Linux/Windows CI outcomes and tested SHA belong in the Persian mission report. Historical baseline runs are not qualification of mission changes. Qt-enabled CI validates only the tested UI/workbench suite; a local skip caused by missing Qt libraries is not a UI pass, and neither is physical desktop acceptance.

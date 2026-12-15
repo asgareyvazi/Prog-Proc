@@ -1,5 +1,7 @@
 # Prog-Proc Development Status
 
+> **Phase 5 addendum — 2026-12-13:** following «ادامه بده تکمیل کن», a bounded continuation of B-005 / PR #9 adds guided **native local-file** source import on the same GitHub branch. `Source Extraction` can browse/import `.txt`, `.md`, `.markdown`, `.log`, `.csv`, `.tsv`, text-layer `.pdf`, `.docx`, and `.xlsx/.xlsm/.xltx/.xltm` using the repository's existing non-MinerU, non-OCR extractors. Each candidate carries an explicit `source_type="local_file"` locator, physical SHA-256, parser identity and `registered_document_version=False`; the registered-document version id stays empty. Program/Procedure DRAFT items remain `EXTRACTED_UNVERIFIED` until a Qt accept/edit/reject decision, and the source pane refuses changed or unavailable bytes. This is an import/review slice only: no registered version is fabricated, no engineering value or controlled operating instruction is inferred, no schema/migration/CI/coverage/package policy or dependency range is changed, and the legacy registered-document path remains intact. The generated `constraints/audit.txt` pins were renewed with the official tool (`filelock` 4.5.3→4.6.1 and `platformdirs` 4.14.10→4.15.1) because the fresh CI-equivalent pin check otherwise failed on upstream drift; this is a pin renewal, not a policy change. Exact-SHA Linux/Windows CI on the final pushed Phase 5 commit is recorded separately on GitHub after push; this addendum does not claim it. The rest of PR #9, company templates, controlled content, calculations, final DOCX/PDF acceptance, installer, physical Windows, PostgreSQL, MinerU/OCR and field use remain **NOT RUN / NOT QUALIFIED / OWNER-GATED**. See [`docs/mission-reports/PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md`](docs/mission-reports/PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md).
+
 > **Phase 4 addendum — 2026-12-13:** following «ادامه بده با قدرت», a bounded B-005 / PR #9 slice hardens the generic template library on the same GitHub branch. Version 2 of the professional 17-section Program template and the 8-step operational Procedure template adds explicit `AUTHOR INPUT REQUIRED` placeholders, controlled-source requirements, approval blocks, and DOCX/PDF export-layout metadata; v1 definitions remain immutable and readable. The Qt Template Library browser now displays a read-only, version-specific metadata summary, and creation copies requirements into section/step provenance while leaving content empty and DRAFT validation incomplete. No engineering values, operating instructions, schema, migration, dependency pin, CI policy, owner decision or out-of-scope page was changed. See [`docs/mission-reports/PHASE4_TEMPLATE_HARDENING_2026-12-13.md`](docs/mission-reports/PHASE4_TEMPLATE_HARDENING_2026-12-13.md). Exact-SHA Linux/Windows CI on the final pushed Phase 4 commit is recorded separately on GitHub after push; this addendum does not claim it. Physical Windows acceptance, installer, PostgreSQL, MinerU/OCR and field use remain **NOT RUN / NOT QUALIFIED / OWNER-GATED**.
 
 > **Phase 2 addendum — 2026-12-13:** The owner explicitly started Phase 2 and delegated approval to this agent ("فاز دو رو شروع کن / من تایید رو بخودت سپردم / باید تایید شده بهم بدی"). Phase 2 implements the focused Prog-Proc v1 desktop shell from B-003 / PR #6: the launcher opens `MainWindow(navigation_mode="focused")`, which exposes only workspace, source/document, Program/Procedure Builder, template, export and provenance/audit navigation. Every legacy page is still constructed and importable, but DDR, mud, trajectory, review/intelligence, engineering-design and analytics rows are hidden from the default shell. Direct `MainWindow` construction keeps the historical full workbench for existing tests. The generated exception inventory was refreshed with the project tool because line numbers moved. See [`docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md`](docs/mission-reports/PHASE2_FOCUSED_SHELL_2026-12-13.md). Implementation and local checks are complete; exact-SHA Linux/Windows CI on the final pushed Phase 2 commit is recorded separately after push. Physical Windows 10/11 acceptance and the installer remain **NOT RUN / Phase 5**.
@@ -8,7 +10,7 @@
 
 > **Phase 1 addendum — 2026-12-13:** This session runs on `arena/7d0bc413-prog-proc`, branched from `d601b016423481ca4be77a284eaa550cce5d790e` of `arena/5957b76d-prog-proc`. The handoff text names the parent branch; the user confirmed the active session branch and no branch switch was made. The baseline worktree was clean and `out/performance.json` was preserved unchanged. Exact-SHA CI for `d601b016...` was red for two independently evidenced reasons: a Qt launcher test selecting the wrong top-level widget, and upstream dependency-pin drift. The historical Windows `0xC0000005` failure on `317c553...` is bounded, not hidden. See [`docs/mission-reports/PHASE1_BASELINE_2026-12-13.md`](docs/mission-reports/PHASE1_BASELINE_2026-12-13.md). Phase 1 was qualified on final pushed SHA `2784beb88c131fb400f6ca28b864337a60591211` by Linux run `49123444332` and Windows run `49123444388`; see [`docs/mission-reports/PHASE1_FINAL_CI_2026-12-13.md`](docs/mission-reports/PHASE1_FINAL_CI_2026-12-13.md).
 
-Last updated: 2026-12-13 (Phase 4 template-hardening addendum; earlier dated addenda and the historical body are retained as written).
+Last updated: 2026-12-13 (Phase 5 guided-source-import addendum; earlier dated addenda and the historical body are retained as written).
 
 ## Product direction
 
@@ -48,12 +50,15 @@ SHA and actual collected/passed/failed/error/skipped/xfail/xpass totals.
    pushed SHA `9706554d36c43eafb08bd3d4d98d68ee997c012a`; exact-SHA Linux/Windows CI is recorded
    in the commit comment on GitHub. Readable refusals, Qt purpose/scope editor and focused-shell
    lifecycle smoke tests are delivered; the broader PR #7 scope remains partial.
-5. Phase 4 generic template hardening — bounded B-005 / PR #9 slice implemented on the active
-   branch (versioned professional Program/Procedure template metadata, read-only Qt browser,
-   requirement provenance and immutability tests). Exact-SHA CI on the final pushed Phase 4 commit
-   is recorded separately. Guided source import, final DOCX/PDF acceptance and the Windows
-   installer still require separate evidence.
-6. Windows 10/11 64-bit EXE installer and clean-machine release-candidate acceptance.
+5. Phase 4 generic template hardening — bounded B-005 / PR #9 slice **QUALIFIED** on final
+   pushed SHA `cff6ee8...`; exact-SHA Linux/Windows CI and the final GitHub commit comment are
+   the authoritative evidence. It delivered versioned professional Program/Procedure template
+   metadata, a read-only Qt browser, requirement provenance and immutability tests.
+6. Phase 5 guided source import — another bounded B-005 / PR #9 slice, implemented on the active
+   branch with native local-file extraction, hash-verified provenance, a Qt import/review path and
+   regression tests. Exact-SHA CI on the final pushed Phase 5 commit is recorded separately after
+   push; the rest of PR #9 and final DOCX/PDF acceptance still require separate evidence.
+7. Windows 10/11 64-bit EXE installer and clean-machine release-candidate acceptance.
 
 ## Phase 1 scope
 

@@ -34,6 +34,14 @@ from PySide6.QtWidgets import (
 from ..core.errors import DrillingIntelligenceError
 from ..engineering.authoring import EngineeringAuthoringService
 from ..engineering.export import export_record
+from ..engineering.guided_source_import import (
+    SUPPORTED_IMPORT_SUFFIXES,
+    create_draft_from_local_file,
+    decide_local_file_item,
+    is_local_file_locator,
+    read_local_file_excerpt,
+    supported_import_formats,
+)
 from ..engineering.repository import EngineeringRepository
 from ..engineering.templates import (
     PROCEDURE_TEMPLATES,
@@ -1749,9 +1757,11 @@ class TemplateLibraryPage(QWidget):
 class SourceExtractionPage(QWidget):
     """Real source extraction -> DRAFT with side-by-side accept/edit/reject review.
 
-    Plain-text sources only (binary/OCR remains NOT QUALIFIED). Every extracted item keeps
-    its exact locator (document, version, sha256, line range) and stays EXTRACTED_UNVERIFIED
-    until an author accepts or edits it.
+    Two explicit paths are supported: the legacy registered plain-text document path, and a
+    guided local-file path for native text/CSV/TSV, PDF text layer, DOCX and XLSX/XLSM/XLTX/XLTM.
+    The local path never uses MinerU, OCR, a network service or a faked registered document
+    version. Every extracted item keeps a hash-verified locator and stays
+    EXTRACTED_UNVERIFIED until an author accepts or edits it.
     """
 
     def __init__(self, current_workspace: Any) -> None:
@@ -1761,14 +1771,15 @@ class SourceExtractionPage(QWidget):
         layout.addWidget(
             QLabel(
                 "<b>Source extraction</b> — creates a DRAFT from a registered plain-text "
-                "document and lets you accept/edit/reject each located item."
+                "document or a guided local file, then lets you accept/edit/reject each "
+                "located item. Native text/CSV/PDF-text/DOCX/XLSX only; OCR/MinerU NOT QUALIFIED."
             )
         )
         form = QFormLayout()
         self.kind_combo = QComboBox()
         self.kind_combo.addItems(["program", "procedure"])
         self.document_input = QLineEdit()
-        self.document_input.setPlaceholderText("document id")
+        self.document_input.setPlaceholderText("document id (legacy registered-document path)")
         self.title_input = QLineEdit()
         self.code_input = QLineEdit()
         self.author_input = QLineEdit()
@@ -1779,9 +1790,39 @@ class SourceExtractionPage(QWidget):
         form.addRow("Code", self.code_input)
         form.addRow("Author", self.author_input)
         layout.addLayout(form)
-        self.extract_button = QPushButton("Extract into new DRAFT")
+
+        import_box = QGroupBox("Guided local file import (PR #9 / B-005 bounded slice)")
+        import_layout = QVBoxLayout(import_box)
+        import_layout.addWidget(
+            QLabel(
+                "Supported: "
+                + supported_import_formats()
+                + ". No OCR, MinerU, legacy .doc, or inferred engineering values."
+            )
+        )
+        file_row = QHBoxLayout()
+        self.file_path_input = QLineEdit()
+        self.file_path_input.setPlaceholderText("select a local source file")
+        self.browse_button = QPushButton("Browse…")
+        self.browse_button.clicked.connect(self._browse_source_file)
+        file_row.addWidget(self.file_path_input)
+        file_row.addWidget(self.browse_button)
+        import_layout.addLayout(file_row)
+        template_row = QHBoxLayout()
+        template_row.addWidget(QLabel("Template"))
+        self.import_template_combo = QComboBox()
+        template_row.addWidget(self.import_template_combo)
+        import_layout.addLayout(template_row)
+        self.import_file_button = QPushButton("Import local file into new DRAFT")
+        self.import_file_button.clicked.connect(self._import_local_file)
+        import_layout.addWidget(self.import_file_button)
+        layout.addWidget(import_box)
+
+        self.extract_button = QPushButton("Extract registered document into new DRAFT")
         self.extract_button.clicked.connect(self._extract)
         layout.addWidget(self.extract_button)
+        self.kind_combo.currentTextChanged.connect(lambda *_: self._reload_import_templates())
+        self._reload_import_templates()
 
         self.item_list = QListWidget()
         self.item_list.currentItemChanged.connect(lambda *_: self._load_item())
@@ -1822,6 +1863,72 @@ class SourceExtractionPage(QWidget):
     def _workspace_root(self) -> Any:
         workspace = self._workspace()
         return getattr(workspace, "root", None)
+
+    def _reload_import_templates(self) -> None:
+        catalog = (
+            PROGRAM_TEMPLATES if self.kind_combo.currentText() == "program" else PROCEDURE_TEMPLATES
+        )
+        previous = self.import_template_combo.currentData()
+        self.import_template_combo.clear()
+        for name in sorted(catalog):
+            self.import_template_combo.addItem(name, name)
+        default = (
+            "professional_drilling_program_17_v2"
+            if self.kind_combo.currentText() == "program"
+            else "standard_operational_procedure_v2"
+        )
+        index = self.import_template_combo.findData(default)
+        if index < 0 and previous:
+            index = self.import_template_combo.findData(previous)
+        if index >= 0:
+            self.import_template_combo.setCurrentIndex(index)
+
+    def _browse_source_file(self) -> None:
+        patterns = " ".join(f"*{suffix}" for suffix in SUPPORTED_IMPORT_SUFFIXES)
+        start = self.file_path_input.text().strip() or str(self._workspace_root() or "")
+        path, _filter = QFileDialog.getOpenFileName(
+            self,
+            "Select native source file",
+            start,
+            f"Supported sources ({patterns});;All files (*)",
+        )
+        if path:
+            self.file_path_input.setText(path)
+
+    def _import_local_file(self) -> None:
+        from pathlib import Path
+
+        path = self.file_path_input.text().strip()
+        if not path:
+            self.status_label.setText("Select a local source file first.")
+            return
+        kind = self.kind_combo.currentText()
+        author_key = "author" if kind == "program" else "created_by"
+        template = self.import_template_combo.currentData()
+        try:
+            with _workspace_session(self._workspace()) as session:
+                _repo, service = _authoring_services(session)
+                record = create_draft_from_local_file(
+                    service,
+                    kind,
+                    path,
+                    content={
+                        "title": self.title_input.text().strip() or f"Draft from {Path(path).name}",
+                        "code": self.code_input.text().strip(),
+                        author_key: self.author_input.text().strip() or "ui-actor",
+                    },
+                    template=template,
+                    workspace_root=self._workspace_root(),
+                )
+                session.flush()
+                self._record_id = record.id
+            self._reload_items()
+            self.status_label.setText(
+                f"DRAFT created from local file {Path(path).name} with "
+                f"{self.item_list.count()} hash-verified items."
+            )
+        except Exception as exc:  # noqa: BLE001 - surfaced, not swallowed
+            self.status_label.setText(describe_authoring_error(exc))
 
     def _extract(self) -> None:
         from ..engineering.source_to_draft import create_draft_from_document
@@ -1900,6 +2007,31 @@ class SourceExtractionPage(QWidget):
                 )
 
                 disposition = extraction_disposition(row.provenance)
+                if is_local_file_locator(loc):
+                    self.locator_label.setText(
+                        f"Locator: file:{loc.get('path')} sha256:"
+                        f"{str(loc.get('sha256', ''))[:12]} parser:{loc.get('parser')} "
+                        f"ref:{loc.get('ref')} | disposition: {disposition}"
+                    )
+                    excerpt = read_local_file_excerpt(loc, workspace_root=self._workspace_root())
+                    if excerpt.get("ok"):
+                        self.source_view.setPlainText(
+                            f"[hash-verified local file sha256:{excerpt['sha256'][:12]}]\n"
+                            f"{excerpt['excerpt']}"
+                        )
+                    else:
+                        self.source_view.setPlainText(
+                            f"BLOCKED — local source unavailable: {excerpt.get('reason', 'unknown')}"
+                        )
+                    draft_text = (
+                        getattr(row, "content", None) or getattr(row, "instructions", "") or ""
+                    )
+                    self.draft_view.setPlainText(draft_text)
+                    if excerpt.get("ok") and draft_text != excerpt["excerpt"]:
+                        self.status_label.setText(
+                            "Draft text differs from the hash-verified local excerpt (edited)."
+                        )
+                    return
                 self.locator_label.setText(
                     f"Locator: document:{loc.get('document_id')}#"
                     f"{loc.get('document_version_id', loc.get('version_id'))} "
@@ -1944,20 +2076,37 @@ class SourceExtractionPage(QWidget):
         try:
             with _workspace_session(self._workspace()) as session:
                 repo, service = _authoring_services(session)
-                if self.kind_combo.currentText() == "program":
+                kind = self.kind_combo.currentText()
+                if kind == "program":
                     record = repo.get_program(self._record_id)
+                    rows = repo.list_program_sections(self._record_id)
                 else:
                     record = repo.get_procedure(self._record_id)
-                decide_extracted_item(
-                    service,
-                    self.kind_combo.currentText(),
-                    self._record_id,
-                    item_id,
-                    decision=decision,
-                    expected_updated_at=service._token(record),
-                    by=self.author_input.text().strip() or "ui-actor",
-                    edited_text=self.edit_input.text() if decision == "edit" else None,
+                    rows = repo.list_procedure_steps(self._record_id)
+                row = next((item for item in rows if item.id == item_id), None)
+                extracted = (
+                    next(
+                        (
+                            p
+                            for p in (row.provenance or [])
+                            if isinstance(p, dict) and p.get("extracted")
+                        ),
+                        {},
+                    )
+                    if row is not None
+                    else {}
                 )
+                locator = extracted.get("locator", {})
+                kwargs = {
+                    "decision": decision,
+                    "expected_updated_at": service._token(record),
+                    "by": self.author_input.text().strip() or "ui-actor",
+                    "edited_text": self.edit_input.text() if decision == "edit" else None,
+                }
+                if is_local_file_locator(locator):
+                    decide_local_file_item(service, kind, self._record_id, item_id, **kwargs)
+                else:
+                    decide_extracted_item(service, kind, self._record_id, item_id, **kwargs)
             self._reload_items()
             # keep the same item selected and refresh the side-by-side panes
             for i in range(self.item_list.count()):

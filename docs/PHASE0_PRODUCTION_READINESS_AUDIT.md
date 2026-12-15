@@ -14,6 +14,21 @@
 > [`PHASE4_TEMPLATE_HARDENING_2026-12-13.md`](mission-reports/PHASE4_TEMPLATE_HARDENING_2026-12-13.md).
 > The dated body below is historical and is not rewritten.
 
+> **2026-12-13 bounded guided-import continuation:** this note supersedes only the preceding
+> sentence that said guided source import was wholly open. A bounded native local-file path now
+> imports text/markdown/log, CSV/TSV, text-layer PDF, DOCX and XLSX/XLSM/XLTX/XLTM into
+> `EXTRACTED_UNVERIFIED` Program/Procedure DRAFT items, with a hash-verified local-file
+> locator, Qt browse/template/import controls, a blocked-on-change source pane and explicit
+> accept/edit/reject decisions. It does not use MinerU, OCR, a network service or a fabricated
+> registered document version; the legacy registered-document path is unchanged. Only the
+> generated audit pins were renewed with the official tool after upstream drift; no dependency
+> range or policy changed. The broader simple-wizard row in the historical matrix remains
+> **PARTIAL**, because company formats,
+> controlled operating instructions, engineering values, final DOCX/PDF acceptance and
+> field-use qualification are still owner-gated. Exact-SHA CI for the final Phase 5 commit is
+> recorded separately on GitHub. See
+> [`PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md`](mission-reports/PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md).
+
 Last updated: 2026-12-09
 Branch audited: `arena/5957b76d-prog-proc`
 Head audited: `8db5e2b8eeaeba080d19db52a7ec6f5662888431`

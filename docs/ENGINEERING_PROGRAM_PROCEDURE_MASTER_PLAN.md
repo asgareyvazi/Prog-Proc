@@ -1,5 +1,15 @@
 # Engineering Program and Procedure Capability Plan
 
+> **2026-12-13 bounded guided-import update:** the acceptance-matrix "Import/provenance" row
+> now has a bounded native local-file implementation for text/markdown/log, CSV/TSV, text-layer
+> PDF, DOCX and XLSX/XLSM/XLTX/XLTM. The Qt Source Extraction page creates
+> `EXTRACTED_UNVERIFIED` Program/Procedure DRAFT items with SHA-256-verified local-file
+> provenance and routes accept/edit/reject through a local-file decision path. This is not
+> MinerU/OCR, a network service, a registered document version, an inferred engineering value
+> or controlled operating content. The legacy registered-document path remains intact; company
+> templates, full MVP-3/4/6 content, calculations, export qualification and physical acceptance
+> remain open. See `docs/mission-reports/PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md`.
+
 > **2026-12-13 bounded template update:** the acceptance-matrix "Templates" row now has a
 > versioned, content-only implementation for the professional Program and operational
 > Procedure skeletons. v1 definitions remain immutable/readable; v2 adds explicit

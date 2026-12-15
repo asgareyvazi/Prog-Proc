@@ -1395,3 +1395,65 @@ def test_batch_import_retry_after_fix_succeeds_without_reimporting(qt_app, works
         page._cleanup_thread()
     finally:
         window.close()
+
+
+def test_guided_local_file_import_ui_end_to_end(qt_app, workspace, tmp_path) -> None:
+    """PR #9: native local-file import, hash-verified source pane and UI decision."""
+    from drilling_intelligence.engineering.repository import EngineeringRepository
+    from drilling_intelligence.ui.controller import ReviewController
+
+    source = tmp_path / "guided-design-basis.md"
+    source.write_text(
+        "# Design basis\n\nControlled source line one.\n\n## Hole section\n\n"
+        "Controlled source line two.\n",
+        encoding="utf-8",
+    )
+    unsupported = tmp_path / "legacy.doc"
+    unsupported.write_bytes(b"binary legacy document")
+
+    controller = ReviewController()
+    window = _open_window(controller, workspace)
+    try:
+        _select_navigation_page(window, "Source Extraction")
+        page = window.source_extraction_page
+        assert page.import_template_combo.currentData() == ("professional_drilling_program_17_v2")
+        page.kind_combo.setCurrentText("procedure")
+        assert page.import_template_combo.currentData() == ("standard_operational_procedure_v2")
+        page.kind_combo.setCurrentText("program")
+        page.file_path_input.setText(str(source))
+        page.title_input.setText("Guided local import")
+        page.code_input.setText("UI-GUIDED")
+        page.author_input.setText("ui-actor")
+        page.import_file_button.click()
+        assert "DRAFT created from local file" in page.status_label.text()
+        assert page.item_list.count() >= 2
+
+        page.item_list.setCurrentRow(0)
+        assert "file:" in page.locator_label.text()
+        assert "parser:text" in page.locator_label.text()
+        assert "PENDING_REVIEW" in page.locator_label.text()
+        assert "hash-verified local file" in page.source_view.toPlainText()
+        assert "Design basis" in page.source_view.toPlainText()
+        assert page.draft_view.toPlainText().strip()
+
+        page.accept_button.click()
+        assert "'accept'" in page.status_label.text()
+        with workspace.database.read_only() as session:
+            repo = EngineeringRepository(session)
+            sections = repo.list_program_sections(page._record_id)
+            assert sections[0].completion_state == "SOURCE_PROVIDED"
+            assert str(sections[0].source_reference).startswith("file:")
+            extracted = next(p for p in sections[0].provenance if p.get("extracted"))
+            assert extracted["locator"]["source_type"] == "local_file"
+            assert extracted["locator"]["document_version_id"] == ""
+            assert extracted["locator"]["registered_document_version"] is False
+            assert extracted["locator"]["mineru_used"] is False
+            assert extracted["locator"]["ocr_used"] is False
+
+        # Unsupported binary/OCR formats fail closed in the UI, not silently skipped.
+        page.file_path_input.setText(str(unsupported))
+        page.import_file_button.click()
+        assert page.status_label.text().startswith("Error:")
+        assert "unsupported local source format" in page.status_label.text()
+    finally:
+        window.close()
