@@ -25,7 +25,7 @@
 
 **انجام نشده / بدون تغییر:** MinerU/OCR واقعی، سرویس شبکهای، نسخهٔ سند ثبتشده، مقادیر/محاسبات مهندسی، دستورالعمل عملیاتی کنترلشده، قالب شرکتی، پنج تصمیم مالک، schema/migration، بازهها و policy وابستگیها، workflow CI، آستانهٔ coverage، هویت بسته، PR #6، ساخت PR جدید، push به `main`، force-push، تعویض شاخه، و تبدیل skip به PASS. `out/performance.json` دستنخورده باقی ماند. فرمتهای قدیمی `.doc`، تصاویر و PDF بدون لایهٔ متنی صریحاً رد میشوند.
 
-**استثنای ضروری pin:** بررسی معادل CI برای پنج constraint set نشان داد فقط `constraints/audit.txt` بهدلیل انتشار نسخههای بالادستی drift دارد (`filelock` 4.5.3→4.6.1 و `platformdirs` 4.14.10→4.15.1). با ابزار رسمی `tools/constraints.py --set audit` همان فایل بازتولید شد؛ هیچ بازه، وابستگی تازه، سیاست یا `pyproject.toml` تغییر نکرد. این تمدید pin برای جلوگیری از شکست قطعی check مربوطه در CI انجام شد و در شواهد محلی و CI دقیق SHA نهایی دوباره بررسی میشود.
+**استثنای ضروری pin:** بررسی معادل CI برای پنج constraint set ابتدا drift فقط در `constraints/audit.txt` نشان داد (`filelock` 4.5.3→4.6.1 و `platformdirs` 4.14.10→4.15.1). نخستین push فاز ۵ روی `23ed3b2a5c58c06cc1b8703188f65bb6fcbabab1` سپس در CI دقیق همان SHA بهدلیل انتشار نسخهٔ تازهٔ بالادستی `urllib3` 2.8.1 در مرحلهٔ pin check job `152333698942` رد شد؛ این شکست پنهان نشد و skip/timeout بهعنوان PASS گزارش نشد. با ابزار رسمی `tools/constraints.py --set audit` همان فایل دوباره بازتولید شد (`urllib3` 2.8.0→2.8.1)؛ هیچ بازه، وابستگی تازه، سیاست یا `pyproject.toml` تغییر نکرد. چهار set دیگر در هر دو مرحله `--check` سبز بودند. SHA نهایی اصلاحشده و CI دقیق آن پس از push در comment همان commit روی GitHub ثبت میشود.
 
 همهٔ تحویلها در مخزن GitHub انجام شد؛ شواهد نهایی CI فاز ۵ نیز پس از push بهصورت comment همان commit در GitHub ثبت خواهد شد، نه بهصورت فایل محلی رهاشده.
 
@@ -39,7 +39,7 @@
 | `src/drilling_intelligence/ui/authoring_pages.py` | `SourceExtractionPage` دارای Browse، انتخاب قالب، import فایل محلی، pane منبع تأییدشده با هش، و dispatch تصمیم براساس `is_local_file_locator` شد؛ مسیر قدیمی سند ثبتشده حفظ شد. |
 | `tests/integration/test_guided_source_import.py` | فایل جدید؛ تست فرمتهای بومی، رد فرمتهای ناواجد، PDF بدون لایهٔ متنی، ساختار DRAFT، جلوگیری از تصمیم قدیمی روی locator محلی، تصمیمهای Program/Procedure، و رد فایل تغییرکرده/مسیر نسبی بدون root. |
 | `tests/ui/test_authoring_pages.py` | تست end-to-end Qt برای import فایل محلی، نمایش locator/source pane، accept، و رد `.doc` اضافه شد؛ تست قدیمی registered-document نیز دوباره اجرا شد. |
-| `constraints/audit.txt` | فقط با ابزار رسمی `tools/constraints.py --set audit` بهدلیل drift بالادستی `filelock` و `platformdirs` بازتولید شد؛ چهار set دیگر بدون تغییر و `--check` همگی سبز شدند. |
+| `constraints/audit.txt` | فقط با ابزار رسمی `tools/constraints.py --set audit` بهدلیل drift بالادستی `filelock`, `platformdirs` و سپس `urllib3` بازتولید شد؛ چهار set دیگر بدون تغییر و `--check` نهایی هر پنج set سبز شد. |
 | `docs/exception_inventory.md` | فقط با ابزار رسمی `tools/exception_review.py --markdown ...` بازتولید شد (جابهجایی شمارهخطها و یک هندلر نمایش خطای جدید). |
 | `DEVELOPMENT_STATUS.md`, `README.md`, `docs/PRODUCT_CAPABILITY.md`, `docs/PHASE0_PRODUCTION_READINESS_AUDIT.md`, `docs/ENGINEERING_PROGRAM_PROCEDURE_MASTER_PLAN.md` | الحاقیهٔ تاریخدار فاز ۵ و بهروزرسانی ردیف فاز ۴ به QUALIFIED؛ اسناد تاریخی حذف نشدند. |
 | `docs/mission-reports/PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md` | همین گزارش (پیش از push، PARTIAL / CI-PENDING). |
@@ -56,7 +56,7 @@
 | `ruff format --check .` | `567 files already formatted` / 0 |
 | `mypy --no-incremental` | `Success: no issues found in 44 source files` / 0 |
 | `compileall -q src tests migrations tools` | exit 0 |
-| `tools/constraints.py --set <set> --check` برای پنج set | چهار set ابتدا `is up to date`؛ `audit` بهدلیل drift بازتولید و سپس **پنج set `--check` سبز** / 0 |
+| `tools/constraints.py --set <set> --check` برای پنج set | چهار set در هر دو مرحله `is up to date`؛ `audit` دوبار بهدلیل drift بالادستی بازتولید و **پنج set `--check` نهایی سبز** / 0 |
 | `alembic heads` | `0033 (head)` / 0 |
 | `tools/dependency_audit.py` با `pip-audit==2.10.1` | `outcome: clean`, `findings: 0` برای `runtime`/`ui` / 0 |
 | `tools/exception_review.py --check` | `183 broad handlers, every suppression documented` / 0 |
@@ -72,7 +72,7 @@
 
 ## ۴. وضعیت CI دقیق SHA نهایی
 
-این سند پیش از push نهایی نوشته شد؛ بنابراین شناسهٔ runها، شمارش چکها و SHA نهایی عمداً در اینجا ادعا نشده است. پس از push، نتیجهٔ exact-SHA Linux + Windows بهصورت **comment همان commit در GitHub** ثبت میشود (همان الگوی فاز ۲، ۳ و ۴) تا همهٔ تحویلها داخل GitHub بمانند و SHA آزمودهشده تغییر نکند. تا آن زمان وضعیت فاز ۵ **PARTIAL / CI-PENDING** است.
+این سند پیش از push نهایی نوشته شد؛ بنابراین شناسهٔ runها، شمارش چکها و SHA نهایی عمداً در اینجا ادعا نشده است. نخستین push آزمایشی روی `23ed3b2a5c58c06cc1b8703188f65bb6fcbabab1` با Linux run `49483851817` و Windows run `49483851773` آغاز شد؛ job `152333698942` (`test (cp3.11)`) بهدلیل pin drift بالادستی `urllib3` در مرحلهٔ `The pins still resolve to what the files say` **failure** شد و pytest همان job اجرا نشد. این نتیجه حذف یا به PASS تبدیل نشد. اصلاح فقط یک pin تولیدشده در commit بعدی است؛ CI دقیق SHA نهایی پس از push بهصورت **comment همان commit در GitHub** ثبت میشود (همان الگوی فاز ۲، ۳ و ۴) تا همهٔ تحویلها داخل GitHub بمانند و SHA آزمودهشده تغییر نکند. تا آن زمان وضعیت فاز ۵ **PARTIAL / CI-PENDING** است.
 
 ---
 

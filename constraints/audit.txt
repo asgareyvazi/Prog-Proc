@@ -41,7 +41,7 @@ sortedcontainers==2.4.0
 tomli==2.5.0
 tomli_w==1.2.0
 typing_extensions==4.16.0
-urllib3==2.8.0
+urllib3==2.8.1
 
 # The audit tool is installed in an environment of its own, so that the
 # versions the product is tested with are the versions the product ships
