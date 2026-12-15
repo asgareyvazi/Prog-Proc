@@ -41,6 +41,23 @@
 > recorded separately on GitHub. See
 > [`docs/mission-reports/PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md`](mission-reports/PHASE5_GUIDED_SOURCE_IMPORT_2026-12-13.md).
 
+> **Phase 6 export-acceptance slice — 2026-12-13:** a bounded B-006 / PR #10
+> "Export hardening" slice proves the approved-document export path end to end:
+> an APPROVED sample Program and an approved linked Procedure export through
+> JSON/HTML/DOCX/PDF in a temporary workspace with declared approver/reviewer
+> attribution, no draft watermark, no-clobber publication, a redaction-aware
+> source-register appendix in all four formats, a DOCX cover page break with a
+> revision/approval control table, and a PDF cover page. An additive Windows CI
+> `export-smoke` job stages and uploads the eight approved artifacts; no existing
+> gate, threshold or job changed. This is not a new engineering value, controlled
+> operating instruction, calculation, schema, migration, dependency/CI policy or
+> owner decision. The `table_of_contents` and lettered A–Q `section_page_breaks`
+> layout keys remain unimplemented; company templates, final DOCX/PDF content
+> acceptance, whole-product B-006 acceptance, physical Windows and field use
+> remain open. Exact-SHA CI for the Phase 6 commit is recorded separately on
+> GitHub. See
+> [`docs/mission-reports/PHASE6_EXPORT_ACCEPTANCE_2026-12-13.md`](mission-reports/PHASE6_EXPORT_ACCEPTANCE_2026-12-13.md).
+
 ## Current authoritative state — engineering buildout baseline `dff0365af2e606a1dc0d08c75f1d86bb6f0aed96`; current exact-SHA evidence in the mission report
 
 This is the current whole-product inventory for the active branch. Older status statements below are preserved as dated evidence only, not current claims. Authorized branch: `arena/5957b76d-prog-proc`; protected `main`: `85122e1a98087db4495b820a9a0ffae9009b7819`. This buildout advances the migration head to `0033`; exact-SHA Linux/Windows CI outcomes and tested SHA belong in the Persian mission report. Historical baseline runs are not qualification of mission changes. Qt-enabled CI validates only the tested UI/workbench suite; a local skip caused by missing Qt libraries is not a UI pass, and neither is physical desktop acceptance.

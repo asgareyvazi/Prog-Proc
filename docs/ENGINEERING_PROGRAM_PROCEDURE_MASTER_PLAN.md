@@ -1,5 +1,19 @@
 # Engineering Program and Procedure Capability Plan
 
+> **2026-12-13 bounded export-acceptance update:** the acceptance-matrix
+> "Export" row now has a bounded approved-path implementation: an acceptance
+> suite exports an APPROVED sample Program and an approved linked Procedure
+> through JSON/HTML/DOCX/PDF in a temporary workspace with declared
+> approver/reviewer attribution, no draft watermark and no-clobber publication;
+> `export.py` renders a redaction-aware source-register appendix in all four
+> formats plus a DOCX cover page with a revision/approval control table and a
+> PDF cover page. An additive Windows CI `export-smoke` job stages and uploads
+> the eight approved artifacts for inspection. The `table_of_contents` and
+> lettered A–Q `section_page_breaks` layout keys remain unimplemented, and this
+> does not close final DOCX/PDF content acceptance, company templates,
+> whole-product B-006 acceptance, installer or physical acceptance. See
+> `docs/mission-reports/PHASE6_EXPORT_ACCEPTANCE_2026-12-13.md`.
+
 > **2026-12-13 bounded guided-import update:** the acceptance-matrix "Import/provenance" row
 > now has a bounded native local-file implementation for text/markdown/log, CSV/TSV, text-layer
 > PDF, DOCX and XLSX/XLSM/XLTX/XLTM. The Qt Source Extraction page creates

@@ -1,5 +1,24 @@
 # Phase 0 production-readiness audit for Prog-Proc
 
+> **2026-12-13 bounded export-acceptance continuation:** this note supersedes
+> only the open parts of the B-006 fix and the PR #10 "Export hardening" row
+> that this slice actually covered. A bounded implementation now proves the
+> approved-document export path: an acceptance suite exports an APPROVED sample
+> Program and an approved linked Procedure through JSON/HTML/DOCX/PDF in a
+> temporary workspace (declared approver/reviewer attribution, no
+> `DRAFT - NOT APPROVED` watermark, no-clobber, inspection staging via
+> `PROG_PROC_EXPORT_SMOKE_DIR`), and `export.py` gained the PR #10 cover page
+> (DOCX page break, PDF cover), revision/approval control rows and a
+> redaction-aware source-register appendix in all four formats — all declared
+> values only, no inferred names. CI gained one additive `export-smoke` Windows
+> job that stages and uploads the eight approved artifacts; no existing gate,
+> threshold or job changed. Explicitly still open from PR #10: the
+> `table_of_contents` and lettered A–Q `section_page_breaks` layout keys. The
+> rest of B-006 (company templates, final content acceptance, physical Windows
+> qualification) and B-007/B-008 remain open as written below. Exact-SHA CI for
+> the final Phase 6 commit is recorded separately on GitHub. See
+> [`PHASE6_EXPORT_ACCEPTANCE_2026-12-13.md`](mission-reports/PHASE6_EXPORT_ACCEPTANCE_2026-12-13.md).
+
 > **Current implementation note — 2026-12-13:** B-003 / PR #6 was qualified on
 > `7d8738faedd89cbb21c77415fe6271a3d538852a`; B-004 / PR #7 received a bounded
 > authoring-hardening slice qualified on `9706554d36c43eafb08bd3d4d98d68ee997c012a`.

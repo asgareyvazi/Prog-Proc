@@ -79,6 +79,75 @@ def _fmt(value: Any, unit: Any) -> str:
     return f"{value} {unit}"
 
 
+def _provenance_label(provenance: Any) -> str:
+    """Compact one-line rendering of stored provenance entries for the source register."""
+    parts: list[str] = []
+    for item in provenance or []:
+        if isinstance(item, dict):
+            parts.append("; ".join(f"{key}={value}" for key, value in item.items()))
+        else:
+            parts.append(str(item))
+    return "; ".join(parts)
+
+
+def _collect_source_register(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """The source register: every record, section/step or target that carries a source.
+
+    Built from stored fields only - never an inferred citation - and assembled before
+    redaction so a redacted export masks local paths in the register like everywhere
+    else. Empty entries are omitted; an empty list renders as "No external sources
+    recorded."
+    """
+    entries: list[dict[str, Any]] = []
+
+    def add(kind: str, label: str, source_reference: Any, provenance: Any) -> None:
+        source = str(source_reference or "").strip()
+        prov = list(provenance or [])
+        if not source and not prov:
+            return
+        entries.append(
+            {
+                "kind": kind,
+                "label": label,
+                "source_reference": source,
+                "provenance": prov,
+            }
+        )
+
+    label = str(payload.get("code") or payload.get("id") or "")
+    if payload.get("record_type") == "program":
+        add("program_record", label, "", payload.get("provenance"))
+        for section in payload.get("sections", []):
+            add(
+                "program_section",
+                str(section.get("title") or section.get("section_key") or ""),
+                section.get("source_reference"),
+                section.get("provenance"),
+            )
+        for target in payload.get("targets", []):
+            add(
+                "program_target",
+                str(target.get("name") or target.get("sequence") or ""),
+                "",
+                target.get("provenance"),
+            )
+    else:
+        add(
+            "procedure_record",
+            label,
+            payload.get("source_reference"),
+            payload.get("provenance"),
+        )
+        for step in payload.get("steps", []):
+            add(
+                "procedure_step",
+                str(step.get("title") or step.get("sequence") or ""),
+                step.get("source_reference"),
+                step.get("provenance"),
+            )
+    return entries
+
+
 def _status_line(record: Any) -> str:
     status = str(getattr(record, "status", "") or "").upper()
     revision = getattr(record, "revision", None)
@@ -112,6 +181,10 @@ def _record_payload(service: Any, kind: str, record_id: str, *, redact: bool) ->
             "author": record.author,
             "created_by": record.created_by,
             "status_note": record.status_note,
+            "approver": getattr(record, "approver", None),
+            "approved_at": getattr(record, "approved_at", None),
+            "reviewer": getattr(record, "reviewer", None),
+            "provenance": list(getattr(record, "provenance", None) or []),
             "sections": [
                 {
                     "id": s.id,
@@ -166,6 +239,11 @@ def _record_payload(service: Any, kind: str, record_id: str, *, redact: bool) ->
             "created_by": record.created_by,
             "source_reference": record.source_reference,
             "status_note": record.status_note,
+            "author": getattr(record, "created_by", None),
+            "approver": getattr(record, "approved_by", None) or getattr(record, "approver", None),
+            "approved_at": getattr(record, "approved_at", None),
+            "reviewer": getattr(record, "reviewer", None),
+            "provenance": list(getattr(record, "provenance", None) or []),
             "program_link": service.procedure_program_link(record_id),
             "steps": [
                 {
@@ -192,6 +270,8 @@ def _record_payload(service: Any, kind: str, record_id: str, *, redact: bool) ->
         }
     else:
         raise ValidationError("record_type must be 'program' or 'procedure'")
+    # Assembled before redaction so a redacted export masks local paths in the register.
+    payload["source_register"] = _collect_source_register(payload)
     if redact:
         # Redact only schema-defined path-bearing structures; engineering text is untouched.
         payload = _redact_paths(payload)
@@ -301,6 +381,23 @@ def _render_html(payload: dict[str, Any]) -> str:
                 parts.append(f"<p><i>source: {esc(str(s.get('source_reference')))}</i></p>")
             parts.append("</li>")
         parts.append("</ol>")
+    parts.append("<h2>Source register</h2>")
+    register = payload.get("source_register") or []
+    if register:
+        parts.append("<ol>")
+        for entry in register:
+            source = str(entry.get("source_reference") or "")
+            provenance = _provenance_label(entry.get("provenance"))
+            detail = f" — <i>source: {esc(source)}</i>" if source else ""
+            if provenance:
+                detail += f" <i>provenance: {esc(provenance)}</i>"
+            parts.append(
+                f"<li><b>{esc(str(entry.get('kind', '')))}</b>: "
+                f"{esc(str(entry.get('label', '')))}{detail}</li>"
+            )
+        parts.append("</ol>")
+    else:
+        parts.append("<p>No external sources recorded.</p>")
     parts.append(f"<p><small>{esc(str(payload.get('attribution_notice', '')))}</small></p>")
     parts.append("</body></html>")
     return "".join(parts)
@@ -334,9 +431,15 @@ def _render_docx(payload: dict[str, Any], path: Path) -> None:
         ("id", "Record ID"),
         ("code", "Code"),
         ("revision", "Revision"),
+        ("revision_label", "Revision label"),
         ("status", "Status"),
         ("is_current", "Current"),
         ("well_id", "Well ID"),
+        ("author", "Prepared by"),
+        ("reviewer", "Checked by"),
+        ("approver", "Approved by"),
+        ("approved_at", "Approved at"),
+        ("status_note", "Decision note"),
     ):
         row = control.add_row().cells
         row[0].text = label
@@ -346,6 +449,8 @@ def _render_docx(payload: dict[str, Any], path: Path) -> None:
         doc.add_paragraph(
             f"Redacted export (policy {redaction.get('policy', '')}): local source paths masked."
         )
+    # Cover page: the control block above closes it; the record body starts on a new page.
+    doc.add_page_break()
 
     if payload.get("record_type") == "program":
         doc.add_heading("Summary", level=1)
@@ -395,6 +500,24 @@ def _render_docx(payload: dict[str, Any], path: Path) -> None:
                 doc.add_paragraph(f"Acceptance: {s.get('acceptance_criteria')}")
             if s.get("source_reference"):
                 doc.add_paragraph(f"Source: {s.get('source_reference')}")
+    doc.add_heading("Source register", level=1)
+    register = payload.get("source_register") or []
+    if register:
+        table = doc.add_table(rows=1, cols=3)
+        table.style = "Table Grid"
+        header = table.rows[0].cells
+        header[0].text = "Kind"
+        header[1].text = "Subject"
+        header[2].text = "Source"
+        for entry in register:
+            cells = table.add_row().cells
+            cells[0].text = str(entry.get("kind", ""))
+            cells[1].text = str(entry.get("label", ""))
+            source = str(entry.get("source_reference") or "")
+            provenance = _provenance_label(entry.get("provenance"))
+            cells[2].text = " | ".join(part for part in (source, provenance) if part) or "-"
+    else:
+        doc.add_paragraph("No external sources recorded.")
     doc.add_heading("Attribution notice", level=1)
     notice_para = doc.add_paragraph(str(payload.get("attribution_notice", "")))
     notice_para.alignment = WD_ALIGN_PARAGRAPH.LEFT
@@ -406,18 +529,61 @@ _PDF_MARGIN = 56
 _PDF_LINE = 13
 
 
-def _pdf_flow_lines(payload: dict[str, Any]) -> list[str]:
-    """Build the full logical line flow for the PDF; pagination happens at render time."""
+def _pdf_cover_lines(payload: dict[str, Any]) -> list[str]:
+    """Cover page flow: controlled title, code, revision, status, identity, approval."""
     status = str(payload.get("status", "")).upper()
     watermark = _WATERMARK if status != "APPROVED" else "APPROVED"
+    revision = payload.get("revision")
+    revision_label = payload.get("revision_label")
     lines: list[str] = [
-        f"{payload.get('title', '')}",
+        str(payload.get("title", "")),
+        "",
+        f"Code: {payload.get('code') or '-'}",
+        f"Revision: {revision if revision is not None else '-'}"
+        + (f" ({revision_label})" if revision_label else ""),
+        f"Status: {status or '-'}",
+        f"Well: {payload.get('well_id') or '-'}",
+        f"Prepared by: {payload.get('author') or payload.get('created_by') or '-'}",
         "",
         watermark,
         "",
         str(payload.get("export_notice", "")),
         "",
     ]
+    if status == "APPROVED":
+        lines += [
+            f"Approved by {payload.get('approver') or '-'} at "
+            f"{payload.get('approved_at') or '-'} (declared attribution, not authentication)",
+            "",
+        ]
+    if payload.get("record_type") == "procedure":
+        link = payload.get("program_link", {})
+        lines += [
+            f"Linked Program revision: {link.get('program_revision_id') or '-'}",
+            "",
+        ]
+    lines.append(str(payload.get("attribution_notice", "")))
+    return lines
+
+
+def _pdf_flow_lines(payload: dict[str, Any], *, include_header: bool = True) -> list[str]:
+    """Build the full logical line flow for the PDF; pagination happens at render time.
+
+    ``include_header=False`` skips the title/watermark/notice block that the cover page
+    already carries, so the body starts directly with the record content.
+    """
+    status = str(payload.get("status", "")).upper()
+    watermark = _WATERMARK if status != "APPROVED" else "APPROVED"
+    lines: list[str] = []
+    if include_header:
+        lines += [
+            f"{payload.get('title', '')}",
+            "",
+            watermark,
+            "",
+            str(payload.get("export_notice", "")),
+            "",
+        ]
     redaction = payload.get("redaction", {})
     if redaction.get("applied"):
         lines += [
@@ -473,6 +639,17 @@ def _pdf_flow_lines(payload: dict[str, Any]) -> list[str]:
             ):
                 if s.get(key):
                     lines.append(f"     {label}: {s.get(key)}")
+    lines += ["", "Source register:"]
+    register = payload.get("source_register") or []
+    if not register:
+        lines.append("  No external sources recorded.")
+    for entry in register:
+        lines.append(f"  - {entry.get('kind', '')}: {entry.get('label', '')}")
+        if entry.get("source_reference"):
+            lines.append(f"    source: {entry['source_reference']}")
+        provenance = _provenance_label(entry.get("provenance"))
+        if provenance:
+            lines.append(f"    provenance: {provenance}")
     lines += ["", str(payload.get("attribution_notice", ""))]
     return lines
 
@@ -529,17 +706,27 @@ def _render_pdf(payload: dict[str, Any], path: Path) -> None:
         )
         return page
 
-    page = new_page(1)
-    y = _PDF_MARGIN
     page_number = 1
-    for raw in _pdf_flow_lines(payload):
-        for line in _wrap(raw, max_chars):
-            if y > _PDF_PAGE_H - _PDF_MARGIN:
-                page_number += 1
-                page = new_page(page_number)
-                y = _PDF_MARGIN
-            page.insert_text((_PDF_MARGIN, y), line, fontsize=9, fontname="helv")
-            y += _PDF_LINE
+    page = new_page(page_number)
+    y = _PDF_MARGIN
+
+    def place(lines: list[str]) -> None:
+        nonlocal page, page_number, y
+        for raw in lines:
+            for line in _wrap(raw, max_chars):
+                if y > _PDF_PAGE_H - _PDF_MARGIN:
+                    page_number += 1
+                    page = new_page(page_number)
+                    y = _PDF_MARGIN
+                page.insert_text((_PDF_MARGIN, y), line, fontsize=9, fontname="helv")
+                y += _PDF_LINE
+
+    # Cover page first, then the record body always starts on a fresh page.
+    place(_pdf_cover_lines(payload))
+    page_number += 1
+    page = new_page(page_number)
+    y = _PDF_MARGIN
+    place(_pdf_flow_lines(payload, include_header=False))
     doc.save(str(path))
     doc.close()
 

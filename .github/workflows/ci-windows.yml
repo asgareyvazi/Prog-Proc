@@ -608,3 +608,70 @@ jobs:
           name: windows-run-card-powershell-logs
           path: out/windows-acceptance/behavioral-runs/
           if-no-files-found: error
+
+  # B-006 bounded slice: prove the approved-document export path on Windows and keep
+  # the generated DOCX/PDF artifacts inspectable. The same test file already runs in
+  # the full suite on both platforms; this job additionally stages the artifacts
+  # (PROG_PROC_EXPORT_SMOKE_DIR) and uploads them for human review. It is one
+  # additive job: no existing gate, threshold or job changes.
+  export-smoke:
+    name: windows export smoke (approved DOCX/PDF artifacts)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - name: Keep repository line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install (editable, with the dev extra)
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -c constraints/development.txt -c constraints/build.txt -e ".[dev]"
+
+      - name: Approved export smoke (temporary workspace, staged artifacts)
+        shell: pwsh
+        run: |
+          $staging = Join-Path $env:GITHUB_WORKSPACE "out\windows-acceptance\export-smoke"
+          $env:PROG_PROC_EXPORT_SMOKE_DIR = $staging
+          $junit = Join-Path $env:RUNNER_TEMP "export-smoke-junit.xml"
+          python -m pytest tests/integration/test_export_approved_acceptance.py -q "--junitxml=$junit"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $files = @(Get-ChildItem -LiteralPath $staging -File -Recurse)
+          if ($files.Count -lt 8) {
+            Write-Error "expected at least 8 staged export artifacts, found $($files.Count)"
+            exit 1
+          }
+          Write-Output "::notice::export-smoke: $($files.Count) approved export artifacts staged"
+          "### Approved export smoke artifacts" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          $files | ForEach-Object { "- $($_.Name) ($($_.Length) bytes)" } | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      - name: Publish approved export artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-export-smoke-approved-docs-a${{ github.run_attempt }}
+          path: out/windows-acceptance/export-smoke/
+          if-no-files-found: error
+
+      - name: Working tree was not rewritten
+        if: always()
+        shell: pwsh
+        run: |
+          git diff --check
+          $dirty = git status --porcelain
+          if ($dirty) {
+            Write-Error "working tree changed during the job"
+            Write-Output $dirty
+            exit 1
+          }
