@@ -91,6 +91,8 @@
 
 **افشای قرمزِ SHA اول:** اولین push (`1aa7f1fb435498c78d75de23aa05d449615d0a26`) با شکست `CI Windows Installer` (run `49811944065`، step «Build the one-folder application») مواجه شد: خط ثبت نسخهٔ ابزار در `build_windows.ps1` ماژول سطح بالای `pyinstaller_hooks_contrib` را import میکرد در حالی که آن distribution فایلهایش را زیر `PyInstaller/hooks/contrib` میگذارد (`ModuleNotFoundError`). رفع در SHA اصلاحی بعدی: ثبت نسخه با `importlib.metadata.version` (هر دو pin)، سختگیری بیشترِ smoke روی حذف میانبر بعد از uninstall، و مسیر `OutFile` NSIS با backslash — بدون هیچ تغییری در policy/آستانه/تستِ موجود. قرمز بودن `1aa7f1f` پنهان نمیشود و به PASS تبدیل نمیشود؛ «تأیید شده» فقط روی SHA سبزِ نهایی اعلام خواهد شد.
 
+**افشای قرمزِ SHA دوم:** push دوم (`c1102e62a13363dc4b36350c7308a21386b0f089`) ثبت نسخه را سبز کرد و **build واقعی PyInstaller روی ویندوز کامل شد** (`Build complete!` — اولین اثبات واقعی build شدن همان spec روی runner)، اما assertion خروجیِ `build_windows.ps1` دنبال `README.md` در ریشهٔ bundle میگشت در حالی که چیدمان PyInstaller 6 فایلها را زیر `_internal/` میگذارد (`expected bundle file missing: README.md`). رفع: assertion به مسیر `_internal/` (چیدمان واقعیِ همان پین)، قفل شدن مسیر در تست متنی، و اصلاح عبارت «beside» در DEVELOPMENT_STATUS. runهای `CI`/`CI Windows` روی SHAهای اول و دوم توسط `cancel-in-progress` همین workflowها با push بعدی لغو شدند (نه شکست)؛ نتیجهٔ نهایی از SHA سبزِ نهایی گزارش میشود.
+
 ---
 
 ## ۵. دروازههای باقیمانده و محدودیت پذیرش

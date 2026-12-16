@@ -22,7 +22,9 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
 
 $exe = "dist/Prog-Proc/Prog-Proc.exe"
 if (-not (Test-Path $exe)) { throw "expected build output missing: $exe" }
+# PyInstaller 6 one-folder layout keeps everything but the executable under
+# _internal/, which is where the spec's datas (README, LICENSE) land.
 foreach ($required in @("README.md", "LICENSE.txt")) {
-    if (-not (Test-Path "dist/Prog-Proc/$required")) { throw "expected bundle file missing: $required" }
+    if (-not (Test-Path "dist/Prog-Proc/_internal/$required")) { throw "expected bundle file missing: _internal/$required" }
 }
 Write-Output "build ok: $exe"

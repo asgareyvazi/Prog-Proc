@@ -129,6 +129,9 @@ def test_build_script_pins_the_packaging_tools_and_verifies_outputs() -> None:
     assert "python -m PyInstaller" in script
     assert "packaging/prog_proc.spec" in script
     assert "dist/Prog-Proc/Prog-Proc.exe" in script
+    # PyInstaller 6 one-folder layout: datas land under _internal/ (CI run 2
+    # failed by asserting them at the bundle root).
+    assert "dist/Prog-Proc/_internal/" in script
     # Version recording must use distribution metadata: the hooks wheel has no
     # top-level module (CI run 1 failed on `import pyinstaller_hooks_contrib`).
     assert "importlib.metadata" in script
