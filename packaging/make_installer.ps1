@@ -9,7 +9,10 @@ $version = $Matches[1]
 
 # Backslashes: NSIS OutFile/SETUP_OUTFILE is a Windows path.
 $setup = "dist\Prog-Proc-Setup-$version.exe"
-makensis "/DPRODUCT_VERSION=$version" "/DSETUP_OUTFILE=$setup" "packaging/installer.nsi"
+# /NOCD keeps the repository root as makensis' working directory: without it
+# makensis chdirs to the script's directory and File/OutFile resolve under
+# packaging/ (CI run 3 failed with "no files found" for dist\Prog-Proc).
+makensis /NOCD "/DPRODUCT_VERSION=$version" "/DSETUP_OUTFILE=$setup" "packaging/installer.nsi"
 if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
 
 if (-not (Test-Path $setup)) { throw "installer not produced: $setup" }

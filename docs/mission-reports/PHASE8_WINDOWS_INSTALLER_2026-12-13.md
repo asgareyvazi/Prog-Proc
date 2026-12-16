@@ -93,6 +93,8 @@
 
 **افشای قرمزِ SHA دوم:** push دوم (`c1102e62a13363dc4b36350c7308a21386b0f089`) ثبت نسخه را سبز کرد و **build واقعی PyInstaller روی ویندوز کامل شد** (`Build complete!` — اولین اثبات واقعی build شدن همان spec روی runner)، اما assertion خروجیِ `build_windows.ps1` دنبال `README.md` در ریشهٔ bundle میگشت در حالی که چیدمان PyInstaller 6 فایلها را زیر `_internal/` میگذارد (`expected bundle file missing: README.md`). رفع: assertion به مسیر `_internal/` (چیدمان واقعیِ همان پین)، قفل شدن مسیر در تست متنی، و اصلاح عبارت «beside» در DEVELOPMENT_STATUS. runهای `CI`/`CI Windows` روی SHAهای اول و دوم توسط `cancel-in-progress` همین workflowها با push بعدی لغو شدند (نه شکست)؛ نتیجهٔ نهایی از SHA سبزِ نهایی گزارش میشود.
 
+**افشای قرمزِ SHA سوم:** push سوم (`fab796dfccc84ae2b3104b61cedaf0b636baca04`) step build را سبز کرد (`build ok: dist/Prog-Proc/Prog-Proc.exe` — assertion `_internal` درست بود) اما `makensis` در `File /r "dist\Prog-Proc\*.*"` خطای `no files found` داد: makensis بهصورت پیشفرض cwd را به دایرکتوریِ اسکریپت عوض میکند (مستند NSIS: گزینهٔ `/NOCD` این تغییر را غیرفعال میکند) و مسیرهای نسبی به `packaging/` resolve شدند. رفع: `makensis /NOCD` + قفل در تست متنی.
+
 ---
 
 ## ۵. دروازههای باقیمانده و محدودیت پذیرش
