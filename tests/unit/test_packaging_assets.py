@@ -142,6 +142,9 @@ def test_installer_script_reads_the_project_version_and_runs_makensis() -> None:
     script = _read(PACKAGING / "make_installer.ps1")
     assert r'(?m)^version\s*=\s*"([^"]+)"' in script
     assert "makensis" in script
+    # /NOCD: makensis must keep the repository root as its working directory
+    # (CI run 3 failed when it chdir'd into packaging/).
+    assert "/NOCD" in script
     assert "packaging/installer.nsi" in script
     assert "dist/installer-path.txt" in script
 
