@@ -1,5 +1,16 @@
 # Engineering Program and Procedure Capability Plan
 
+> **2026-12-13 bounded Windows-installer update:** the B-007 / PR #11 row's
+> buildable portion now exists: `packaging/` holds the PyInstaller one-folder
+> spec, frozen entry, LICENSE copy, pinned build script, NSIS per-user installer
+> (Start Menu shortcut, README + license, silent install/uninstall) and an
+> install smoke driven by the launcher's `--smoke-test` self-check; an additive
+> `CI Windows Installer` workflow builds and smokes it on windows-2022 with
+> Python 3.11 and uploads the installer artifact. What remains open under
+> B-007 is exactly the physical part — Windows 10/11 and clean-machine
+> acceptance — plus first-run automatic default-workspace creation, as written
+> in the audit. See `docs/mission-reports/PHASE8_WINDOWS_INSTALLER_2026-12-13.md`.
+
 > **2026-12-13 bounded export-layout update:** the acceptance-matrix "Export" row's
 > remaining PR #10 layout keys are now implemented for Program exports: the required
 > table of contents over lettered sections A–Q with explicit stored placeholder state,

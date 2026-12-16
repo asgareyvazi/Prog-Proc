@@ -115,3 +115,33 @@ sys.exit(exit_code)
     assert evidence["shutdown_input"] == 0
     assert evidence["shutdown_result"] == 0
     assert evidence["exit_code"] == 0
+
+
+@pytest.mark.ui
+def test_launcher_smoke_test_flag_runs_the_packaged_self_check(tmp_path) -> None:
+    """``--smoke-test`` opens the real shell, builds a workspace under the local
+    app data directory, cleans it up, and exits 0 - the exact contract the
+    installed EXE must satisfy in the CI installer smoke."""
+    env = os.environ.copy()
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+    env["LOCALAPPDATA"] = str(tmp_path)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from drilling_intelligence.ui.app import main; "
+            "sys.exit(main(['--smoke-test']))",
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
+    assert "Traceback" not in result.stderr
+    home = tmp_path / "Prog-Proc"
+    assert home.is_dir(), "smoke must use the local app data directory"
+    assert list(home.iterdir()) == [], "smoke workspace tree must be cleaned up"

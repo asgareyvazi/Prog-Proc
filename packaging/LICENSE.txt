@@ -1,0 +1,15 @@
+Prog-Proc - LicenseRef-Proprietary
+
+This file reproduces the "Licensing" section of README.md verbatim; it is the
+repository's own statement of terms and is not legal advice.
+
+----
+
+Proprietary: an internal engineering platform for the drilling team. No public
+distribution, no sublicense, and no warranty of fitness is offered; see the `license`
+field in `pyproject.toml`. Third-party components keep their own terms - notably MinerU,
+which is not vendored or required by this repository. Upstream MinerU 4.1.7 supplies an
+Apache-2.0 license text with additional conditions; review the exact upstream terms (including
+service attribution/commercial-use conditions) for the intended deployment before use. This
+repository's note is not legal advice. `wellpathpy` (LGPL) is planned for a later phase behind a
+wrapper, per `docs/DECISIONS.md`.

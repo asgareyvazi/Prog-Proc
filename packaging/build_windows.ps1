@@ -1,0 +1,25 @@
+# Build the one-folder Prog-Proc application with pinned PyInstaller tools.
+# B-007 / PR #11: packaging tool only - neither pin touches pyproject.toml or
+# constraints/*.txt, so the project's dependency sets and their --check gates
+# are unchanged. PyInstaller's own docs ask for both pins together.
+$ErrorActionPreference = "Stop"
+
+$PyInstallerPin = "pyinstaller==6.22.3"
+$HooksPin = "pyinstaller-hooks-contrib==2026.11"
+
+Write-Output "packaging pins: $PyInstallerPin $HooksPin"
+python -m pip install $PyInstallerPin $HooksPin
+if ($LASTEXITCODE -ne 0) { throw "pip install of the packaging pins failed" }
+
+python -c "import PyInstaller, pyinstaller_hooks_contrib as h; print('pyinstaller=' + PyInstaller.__version__); print('hooks=' + str(getattr(h, '__version__', 'unknown')))"
+if ($LASTEXITCODE -ne 0) { throw "could not record the packaging tool versions" }
+
+python -m PyInstaller --noconfirm --clean packaging/prog_proc.spec
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
+
+$exe = "dist/Prog-Proc/Prog-Proc.exe"
+if (-not (Test-Path $exe)) { throw "expected build output missing: $exe" }
+foreach ($required in @("README.md", "LICENSE.txt")) {
+    if (-not (Test-Path "dist/Prog-Proc/$required")) { throw "expected bundle file missing: $required" }
+}
+Write-Output "build ok: $exe"

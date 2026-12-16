@@ -72,6 +72,19 @@
 > See
 > [`docs/mission-reports/PHASE7_EXPORT_LAYOUT_2026-12-13.md`](mission-reports/PHASE7_EXPORT_LAYOUT_2026-12-13.md).
 
+> **Phase 8 Windows-installer slice — 2026-12-13:** a bounded B-007 / PR #11
+> slice adds the packaging pipeline: PyInstaller one-folder build of the Qt app,
+> NSIS per-user EXE installer with Start Menu shortcut and README/license, an
+> install/uninstall smoke driven by the launcher's new `--smoke-test` self-check
+> (real shell + throwaway local-app-data workspace + schema ensure, failures as
+> exit codes), and an additive `CI Windows Installer` workflow that uploads the
+> installer artifact. This adds no engineering value or operating instruction and
+> changes no schema, migration, dependency range, CI gate, coverage threshold or
+> package identity. Physical Windows 10/11 and clean-machine acceptance,
+> first-run default workspace creation and whole-B-007 acceptance remain open.
+> See
+> [`docs/mission-reports/PHASE8_WINDOWS_INSTALLER_2026-12-13.md`](mission-reports/PHASE8_WINDOWS_INSTALLER_2026-12-13.md).
+
 ## Current authoritative state — engineering buildout baseline `dff0365af2e606a1dc0d08c75f1d86bb6f0aed96`; current exact-SHA evidence in the mission report
 
 This is the current whole-product inventory for the active branch. Older status statements below are preserved as dated evidence only, not current claims. Authorized branch: `arena/5957b76d-prog-proc`; protected `main`: `85122e1a98087db4495b820a9a0ffae9009b7819`. This buildout advances the migration head to `0033`; exact-SHA Linux/Windows CI outcomes and tested SHA belong in the Persian mission report. Historical baseline runs are not qualification of mission changes. Qt-enabled CI validates only the tested UI/workbench suite; a local skip caused by missing Qt libraries is not a UI pass, and neither is physical desktop acceptance.

@@ -1,0 +1,96 @@
+name: CI Windows Installer
+
+# B-007 / PR #11 bounded slice: build the one-folder Qt application with pinned
+# PyInstaller tools, wrap it in the NSIS EXE installer, then install, run the
+# bundled app's --smoke-test, and uninstall - all on the pinned windows-2022
+# image (NSIS 3.10 ships with it). Python 3.11 is the release runtime for the
+# installer per B-008. This workflow is additive: no existing workflow, gate,
+# threshold or required check is modified, and the uploaded installer is CI
+# evidence for manual installation - not a physically accepted Windows 10/11
+# release.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ci-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    name: windows installer build + install smoke (cp3.11)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONUNBUFFERED: "1"
+      QT_QPA_PLATFORM: offscreen
+      QT_OPENGL: software
+    steps:
+      - name: Keep repository line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            constraints/*.txt
+
+      - name: Install the product with its Qt runtime
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -c constraints/ui.txt -c constraints/build.txt -e ".[ui]"
+
+      - name: Record packaging tool versions
+        shell: pwsh
+        run: |
+          python --version
+          makensis /VERSION
+
+      - name: Build the one-folder application
+        shell: pwsh
+        run: ./packaging/build_windows.ps1
+
+      - name: Build the EXE installer
+        shell: pwsh
+        run: ./packaging/make_installer.ps1
+
+      - name: Install, run the smoke check, uninstall
+        shell: pwsh
+        run: ./packaging/install_smoke.ps1
+
+      - name: Upload the installer artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer-a1
+          path: |
+            dist/Prog-Proc-Setup-*.exe
+            dist/installer-path.txt
+          if-no-files-found: error
+          compression-level: 6
+
+      - name: Keep the working tree clean
+        shell: pwsh
+        run: |
+          git diff --check
+          $dirty = git status --porcelain
+          if ($dirty) {
+            Write-Error "working tree changed during the job"
+            Write-Output $dirty
+            exit 1
+          }

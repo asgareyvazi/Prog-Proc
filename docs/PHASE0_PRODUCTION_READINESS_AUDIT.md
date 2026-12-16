@@ -1,5 +1,31 @@
 # Phase 0 production-readiness audit for Prog-Proc
 
+> **2026-12-13 bounded Windows-installer continuation:** this note covers the
+> buildable part of B-007 / PR #11. `packaging/` now carries the PyInstaller
+> one-folder spec (windowed `Prog-Proc.exe`, README + LICENSE in the bundle, no
+> `migrations/` — installed-wheel contract), the frozen entry, a `LICENSE.txt`
+> reproducing the README "Licensing" section verbatim, a build script pinned to
+> `pyinstaller==6.22.3` + `pyinstaller-hooks-contrib==2026.11` (packaging tools
+> only; `pyproject.toml` and `constraints/*` untouched), the NSIS installer
+> (per-user `$LOCALAPPDATA\Programs\Prog-Proc`, Start Menu shortcut, README +
+> license, silent `/S` install and uninstall), and an install smoke that checks
+> the installed files and shortcut, runs the new `--smoke-test` self-check
+> (real shell + throwaway local-app-data workspace + schema ensure; failures
+> become exit codes with a temp log, never a blocking dialog) from a neutral
+> directory, then uninstalls and verifies removal. The additive
+> `.github/workflows/ci-installer.yml` (windows-2022, Python 3.11 per B-008,
+> existing action SHAs) builds, installs, smokes and uploads
+> `windows-installer-a1`; no existing workflow, gate or threshold changed.
+> Local validation built the exact spec on Linux and ran the frozen smoke with
+> exit 0 on both schema contracts (environment-only repairs outside the
+> repository). Still open under B-007, exactly as the row demands: physical
+> Windows 10/11 and clean-machine installer acceptance (NOT RUN), and first-run
+> automatic default-workspace creation (product behavior, not packaging).
+> Whole-B-006 content acceptance, company templates, PostgreSQL, MinerU/OCR and
+> owner decisions remain NOT RUN / NOT QUALIFIED / OWNER-GATED. Exact-SHA CI for
+> the final Phase 8 commit is recorded separately on GitHub after push. See
+> [`PHASE8_WINDOWS_INSTALLER_2026-12-13.md`](mission-reports/PHASE8_WINDOWS_INSTALLER_2026-12-13.md).
+
 > **2026-12-13 bounded export-layout continuation:** this note closes the two PR #10
 > items the previous slice explicitly deferred. Program exports now render the
 > required `table_of_contents` (lettered sections A–Q with each section's stored
