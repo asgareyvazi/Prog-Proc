@@ -118,10 +118,14 @@ sys.exit(exit_code)
 
 
 @pytest.mark.ui
-def test_launcher_smoke_test_flag_runs_the_packaged_self_check(tmp_path) -> None:
+def test_launcher_smoke_test_flag_runs_the_packaged_self_check(qt_app, tmp_path) -> None:
     """``--smoke-test`` opens the real shell, builds a workspace under the local
     app data directory, cleans it up, and exits 0 - the exact contract the
     installed EXE must satisfy in the CI installer smoke."""
+    # Same Qt-availability gate as every other real-Qt test in this suite: the
+    # shared fixture skips when QtWidgets cannot load (e.g. the cp3.14 leg,
+    # which has no PySide6 wheel), exactly like the sibling test above.
+    assert qt_app is not None
     env = os.environ.copy()
     env["QT_QPA_PLATFORM"] = "offscreen"
     env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")

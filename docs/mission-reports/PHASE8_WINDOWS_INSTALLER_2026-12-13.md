@@ -95,6 +95,8 @@
 
 **افشای قرمزِ SHA سوم:** push سوم (`fab796dfccc84ae2b3104b61cedaf0b636baca04`) step build را سبز کرد (`build ok: dist/Prog-Proc/Prog-Proc.exe` — assertion `_internal` درست بود) اما `makensis` در `File /r "dist\Prog-Proc\*.*"` خطای `no files found` داد: makensis بهصورت پیشفرض cwd را به دایرکتوریِ اسکریپت عوض میکند (مستند NSIS: گزینهٔ `/NOCD` این تغییر را غیرفعال میکند) و مسیرهای نسبی به `packaging/` resolve شدند. رفع: `makensis /NOCD` + قفل در تست متنی.
 
+**افشای قرمزِ SHA چهارم (`64d23c27498782a13384a036b16a6b6908835d6e`):** **`CI Windows Installer` برای اولین بار کاملاً سبز شد** (build → NSIS → نصب سکوت → `--smoke-test` exit 0 → حذف → آپلود آرتیفکت `windows-installer-a1` با شناسهٔ `17014820302` و حجم ۷۴٬۴۷۶٬۱۵۳ بایت، همهٔ گِرها سبز) اما `CI` (لینوکس) قرمز شد با دو دلیل افشا شده: (الف) **ریزشِ pinهای upstream** بین آخرین بررسی محلی و اجرای CI: `markdown-it-py 4.3.0→4.4.0` (audit) و در میانهٔ اجرا `mypy 2.4.1→2.5.0` (development/ui) — بازتولید با ابزار رسمی `tools/constraints.py` (سه فایل، هر کدوم ۲ خط؛ بدون تغییر بازه/policy؛ `mypy 2.5.0` محلی روی ۴۴ فایل `Success` و پنج `--check` سبز). (ب) پای `cp3.14` اصلاً PySide6 ندارد (۱۰۱ skipِ موجودِ Qt در همان اجرا) و تست subprocess تازهٔ `--smoke-test` از گِرِ در دسترسِ `qt_app` (که همان skip مشترکِ بقیهٔ تستهای Qt است) بیبهره بود؛ رفع با **استفادهٔ مجدد از همان fixture مشترک** — تست در همهٔ محیطهای دارای Qt اجرا و باید سبز باشد؛ این شرطِ محیطیِ موجودِ suite است، نه تضعیف تست. پای `CI Windows` روی همین SHA هنگام push بعدی لغو شد. رنگ نهایی از SHA بعدی گزارش میشود.
+
 ---
 
 ## ۵. دروازههای باقیمانده و محدودیت پذیرش

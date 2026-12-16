@@ -12,7 +12,7 @@
 #
 # Verified on CPython 3.11 and 3.14 (Linux and Windows wheels).
 #
-# Generated on 2026-12-13.
+# Generated on 2026-12-16.
 
 alembic==1.20.1
 anyio==4.16.0
@@ -30,7 +30,7 @@ librt==0.17.0
 lxml==6.2.1
 Mako==1.4.3
 MarkupSafe==3.0.4
-mypy==2.4.1
+mypy==2.5.0
 mypy_extensions==1.2.0
 openpyxl==3.1.5
 packaging==26.4
