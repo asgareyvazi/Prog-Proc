@@ -1,5 +1,24 @@
 # Phase 0 production-readiness audit for Prog-Proc
 
+> **2026-12-13 bounded export-layout continuation:** this note closes the two PR #10
+> items the previous slice explicitly deferred. Program exports now render the
+> required `table_of_contents` (lettered sections A–Q with each section's stored
+> completion state verbatim) and the `section_page_breaks` contract (A, D, J and Q
+> start a new page in DOCX/PDF when the letter is derivable), plus the `appendices`
+> block: source register, the real stored revision history (new read-only repository
+> query — no invented timeline), approval blocks with declared attribution only, and
+> outstanding owner decisions derived strictly from stored fields. HTML gains an
+> anchored TOC. Two new tests prove the contract (≥6 DOCX page breaks, distinct PDF
+> body pages for A/D/J/Q, TOC anchors, appendices strings) and the approved-record
+> appendices. With this note the PR #10 row's listed items (cover page, revision and
+> approval tables, sections/appendices polish, draft watermark, source register,
+> CI artifact export) are all implemented; what remains open under B-006 is final
+> content acceptance, company templates and physical Windows/installer qualification
+> exactly as written below. `constraints/audit.txt` was renewed with the official
+> tool after upstream `pyparsing` drift (pin renewal, not a policy change). Exact-SHA
+> CI for the final Phase 7 commit is recorded separately on GitHub. See
+> [`PHASE7_EXPORT_LAYOUT_2026-12-13.md`](mission-reports/PHASE7_EXPORT_LAYOUT_2026-12-13.md).
+
 > **2026-12-13 bounded export-acceptance continuation:** this note supersedes
 > only the open parts of the B-006 fix and the PR #10 "Export hardening" row
 > that this slice actually covered. A bounded implementation now proves the

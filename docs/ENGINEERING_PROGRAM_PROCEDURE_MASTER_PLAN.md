@@ -1,5 +1,15 @@
 # Engineering Program and Procedure Capability Plan
 
+> **2026-12-13 bounded export-layout update:** the acceptance-matrix "Export" row's
+> remaining PR #10 layout keys are now implemented for Program exports: the required
+> table of contents over lettered sections A–Q with explicit stored placeholder state,
+> page breaks before sections A/D/J/Q in DOCX/PDF (HTML gains a linked TOC), and the
+> appendices block — source register, real stored revision history via a read-only
+> repository query, declared-attribution approval blocks, and outstanding owner
+> decisions derived only from stored fields. This does not close final DOCX/PDF content
+> acceptance, company templates, whole-product B-006 acceptance, installer or physical
+> acceptance. See `docs/mission-reports/PHASE7_EXPORT_LAYOUT_2026-12-13.md`.
+
 > **2026-12-13 bounded export-acceptance update:** the acceptance-matrix
 > "Export" row now has a bounded approved-path implementation: an acceptance
 > suite exports an APPROVED sample Program and an approved linked Procedure

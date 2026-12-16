@@ -340,3 +340,39 @@ def test_export_without_sources_says_so_in_the_source_register(
     assert "No external sources recorded." in html_text
     pdf_text = _pdf_text(tmp_path / "bare.pdf")
     assert "No external sources recorded." in pdf_text
+
+
+def test_approved_export_appendices_render_revision_and_approval(
+    session, hierarchy, tmp_path
+) -> None:
+    """Approved Program appendices: real revision history and declared approval blocks."""
+    repo = EngineeringRepository(session)
+    service = EngineeringAuthoringService(session)
+    program = _build_approved_program(repo, service, hierarchy)
+
+    export_record(service, "program", program.id, fmt="json", out_path=tmp_path / "app.json")
+    payload = json.loads((tmp_path / "app.json").read_text(encoding="utf-8"))
+    history = payload["revision_history"]
+    assert history, "the appendices must show the stored revision rows"
+    assert history[0]["is_current"] is True
+    assert history[0]["status"] == "APPROVED"
+
+    export_record(service, "program", program.id, fmt="docx", out_path=tmp_path / "app.docx")
+    docx_text = _docx_text(tmp_path / "app.docx")
+    assert "Appendices" in docx_text
+    assert "Revision history" in docx_text
+    assert "Approval blocks" in docx_text
+    assert "Outstanding owner decisions" in docx_text
+    assert f"Approved by: {APPROVER}" in docx_text
+    assert "declared attribution, not authentication" in docx_text
+    assert "No outstanding owner decision recorded" in docx_text
+    assert WATERMARK not in docx_text
+
+    export_record(service, "program", program.id, fmt="pdf", out_path=tmp_path / "app.pdf")
+    pdf_text = _pdf_text(tmp_path / "app.pdf")
+    assert "Appendices" in pdf_text
+    assert "Revision history" in pdf_text
+    assert "Approval blocks" in pdf_text
+    assert f"Approved by: {APPROVER}" in pdf_text
+    assert "No outstanding owner decision recorded" in pdf_text
+    assert WATERMARK not in pdf_text

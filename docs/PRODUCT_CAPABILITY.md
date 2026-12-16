@@ -58,6 +58,20 @@
 > GitHub. See
 > [`docs/mission-reports/PHASE6_EXPORT_ACCEPTANCE_2026-12-13.md`](mission-reports/PHASE6_EXPORT_ACCEPTANCE_2026-12-13.md).
 
+> **Phase 7 export-layout slice — 2026-12-13:** a bounded slice finishes the deferred
+> PR #10 layout contract for Program exports: a table of contents over the lettered
+> sections A–Q with each section's stored `completion_state` shown verbatim (a TOC page
+> in DOCX/PDF, anchored links in HTML), page breaks before sections A/D/J/Q in DOCX and
+> PDF, and an appendices block with the source register, the real stored revision
+> history (read-only repository query, no invented timeline), declared-attribution
+> approval blocks, and outstanding owner decisions derived strictly from stored fields.
+> This adds no engineering value, operating instruction, calculation, schema, migration,
+> dependency/CI policy or owner decision. Final DOCX/PDF content acceptance, company
+> templates, whole-product B-006 acceptance, installer, physical Windows and field use
+> remain open. Exact-SHA CI for the Phase 7 commit is recorded separately on GitHub.
+> See
+> [`docs/mission-reports/PHASE7_EXPORT_LAYOUT_2026-12-13.md`](mission-reports/PHASE7_EXPORT_LAYOUT_2026-12-13.md).
+
 ## Current authoritative state — engineering buildout baseline `dff0365af2e606a1dc0d08c75f1d86bb6f0aed96`; current exact-SHA evidence in the mission report
 
 This is the current whole-product inventory for the active branch. Older status statements below are preserved as dated evidence only, not current claims. Authorized branch: `arena/5957b76d-prog-proc`; protected `main`: `85122e1a98087db4495b820a9a0ffae9009b7819`. This buildout advances the migration head to `0033`; exact-SHA Linux/Windows CI outcomes and tested SHA belong in the Persian mission report. Historical baseline runs are not qualification of mission changes. Qt-enabled CI validates only the tested UI/workbench suite; a local skip caused by missing Qt libraries is not a UI pass, and neither is physical desktop acceptance.

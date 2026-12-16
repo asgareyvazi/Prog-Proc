@@ -978,3 +978,108 @@ def test_superseded_template_record_is_not_mutated_by_a_new_catalog_version(
     assert reread.provenance[0]["template_definition_hash"] == old_hash
     assert [s.title for s in repo.list_program_sections(reread.id)] == old_sections
     assert len(repo.list_program_sections(reread.id)) == 17
+
+
+def test_program_export_layout_toc_section_breaks_and_appendices(
+    session, hierarchy, tmp_path
+) -> None:
+    """PR #10 export layout: TOC with lettered A-Q state, A/D/J/Q page breaks, appendices.
+
+    The professional template's PROFESSIONAL_PROGRAM_EXPORT_LAYOUT contract requires a
+    table of contents over the lettered sections with explicit placeholder state, page
+    breaks before A/D/J/Q in DOCX/PDF, and appendices holding the source register,
+    revision history, approval blocks and outstanding owner decisions. Draft watermark
+    and no-fake-values rules apply throughout.
+    """
+    service = EngineeringAuthoringService(session)
+    record = create_from_template(
+        service,
+        "program",
+        "professional_drilling_program_17_v2",
+        content={
+            "title": "Layout contract program",
+            "author": "author-a",
+            "well_id": hierarchy["well"].id,
+            "code": "TPL-LAY",
+        },
+    )
+    assert str(record.status) == "DRAFT"
+
+    # JSON: the appendices draw on real stored revision rows, never an invented timeline.
+    export_record(service, "program", record.id, fmt="json", out_path=tmp_path / "lay.json")
+    payload = json.loads((tmp_path / "lay.json").read_text(encoding="utf-8"))
+    history = payload["revision_history"]
+    assert [row["revision"] for row in history] == [1]
+    assert history[0]["is_current"] is True
+    letters = [str(s["section_key"]).split("_", 1)[0] for s in payload.get("sections", [])]
+    assert letters == list("abcdefghijklmnopq")
+
+    # HTML: table of contents with anchors into the section list, explicit state.
+    export_record(service, "program", record.id, fmt="html", out_path=tmp_path / "lay.html")
+    html_text = (tmp_path / "lay.html").read_text(encoding="utf-8")
+    assert "Table of contents" in html_text
+    assert 'href="#section-a"' in html_text
+    assert 'href="#section-q"' in html_text
+    assert 'id="section-a"' in html_text
+    assert html_text.index("Table of contents") < html_text.index("<h2>Sections")
+    assert "[OWNER_DECISION_REQUIRED]" in html_text
+
+    # DOCX: TOC, lettered titles, page breaks at A/D/J/Q, and the four appendices.
+    export_record(service, "program", record.id, fmt="docx", out_path=tmp_path / "lay.docx")
+    import zipfile
+
+    with zipfile.ZipFile(tmp_path / "lay.docx") as archive:
+        docx_xml = archive.read("word/document.xml").decode("utf-8")
+    assert "Table of contents" in docx_xml
+    for title in (
+        "A - Cover and document control",
+        "D - Hole and casing program",
+        "J - Well control",
+        "Q - Records, closeout, revision history and approvals",
+    ):
+        assert title in docx_xml
+    # cover + TOC + one break each before A, D, J and Q
+    assert docx_xml.count('w:type="page"') >= 6
+    assert "Appendices" in docx_xml
+    assert "Revision history" in docx_xml
+    assert "Approval blocks" in docx_xml
+    assert "Outstanding owner decisions" in docx_xml
+    assert "Approved by: not recorded" in docx_xml
+    assert "OWNER_DECISION_REQUIRED" in docx_xml
+    assert "DRAFT - NOT APPROVED" in docx_xml
+
+    # PDF: TOC page, then A/D/J/Q body sections each starting their own page.
+    export_record(service, "program", record.id, fmt="pdf", out_path=tmp_path / "lay.pdf")
+    import pymupdf
+
+    document = pymupdf.open(str(tmp_path / "lay.pdf"))
+    try:
+        page_texts = [page.get_text() for page in document]
+    finally:
+        document.close()
+
+    def body_page(sequence: int, title: str) -> int:
+        """Page carrying the body line ``<seq>. <title> [<state>]``.
+
+        The TOC repeats every title with a lettered label and the appendices quote
+        template provenance, so the sequence-prefixed body line is the unambiguous mark.
+        """
+        needle = f"{sequence}. {title} ["
+        pages = [i for i, text in enumerate(page_texts) if needle in " ".join(text.split())]
+        assert pages, needle
+        assert len(pages) == 1, f"{needle!r} must appear on exactly one page, got {pages}"
+        return pages[0]
+
+    toc_pages = [i for i, text in enumerate(page_texts) if "Table of contents" in text]
+    assert toc_pages
+    a_page = body_page(1, "A - Cover and document control")
+    d_page = body_page(4, "D - Hole and casing program")
+    j_page = body_page(10, "J - Well control")
+    q_page = body_page(17, "Q - Records, closeout, revision history and approvals")
+    assert a_page > toc_pages[0]
+    assert len({a_page, d_page, j_page, q_page}) == 4
+    flat = " ".join(" ".join(page_texts).split())
+    assert "Appendices" in flat
+    assert "Revision history" in flat
+    assert "Approval blocks" in flat
+    assert "DRAFT - NOT APPROVED" in flat

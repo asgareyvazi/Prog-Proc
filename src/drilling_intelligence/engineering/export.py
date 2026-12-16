@@ -148,6 +148,74 @@ def _collect_source_register(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return entries
 
 
+#: PR #10 layout contract (PROFESSIONAL_PROGRAM_EXPORT_LAYOUT): sections A, D, J and Q
+#: start a new page in DOCX/PDF "when available" — i.e. when the section's letter can be
+#: derived from its canonical key or title.
+_PAGE_BREAK_LETTERS = frozenset("ADJQ")
+
+#: Sentinel inside the PDF line flow: force the next line onto a fresh page.
+_PAGE_BREAK_SENTINEL = "\f"
+
+
+def _section_letter(section: dict[str, Any]) -> str | None:
+    """Letter A-Q of a canonical template section, or None when it cannot be derived.
+
+    Derived only from stored structure (``section_key`` first segment or a lettered
+    title); never invented for hand-built sections.
+    """
+    key = str(section.get("section_key") or "")
+    head = key.split("_", 1)[0]
+    if len(head) == 1 and head.isalpha() and "a" <= head.lower() <= "q":
+        return head.upper()
+    match = re.match(r"^([A-Qa-q])\s*[-.\s]", str(section.get("title") or ""))
+    if match:
+        return match.group(1).upper()
+    return None
+
+
+def _toc_entries(payload: dict[str, Any]) -> list[str]:
+    """Table-of-contents lines: lettered label, stored title, explicit state.
+
+    The state is the record's stored ``completion_state`` (e.g.
+    ``OWNER_DECISION_REQUIRED``) verbatim — the layout contract requires an explicit
+    placeholder state, so nothing is smoothed over or inferred here.
+    """
+    entries: list[str] = []
+    for section in payload.get("sections", []):
+        letter = _section_letter(section)
+        label = letter if letter else str(section.get("sequence") or "-")
+        state = str(section.get("completion_state") or "-")
+        entries.append(f"{label}. {section.get('title', '')} — [{state}]")
+    return entries
+
+
+def _section_anchor(section: dict[str, Any], fallback: int) -> str:
+    """Stable HTML anchor for a section: its letter when known, else its sequence."""
+    letter = _section_letter(section)
+    return f"section-{letter.lower() if letter else section.get('sequence') or fallback}"
+
+
+def _outstanding_owner_decisions(payload: dict[str, Any]) -> list[str]:
+    """Appendix lines for decisions the record itself shows as still outstanding.
+
+    Derived strictly from stored fields: a non-APPROVED lifecycle status and sections
+    whose stored completion state is exactly ``OWNER_DECISION_REQUIRED``. No decision,
+    owner or deadline is invented.
+    """
+    status = str(payload.get("status", "")).upper()
+    lines: list[str] = []
+    if status != "APPROVED":
+        lines.append(f"Lifecycle approval not recorded (status: {status or 'UNKNOWN'}).")
+    for section in payload.get("sections", []):
+        if str(section.get("completion_state") or "") == "OWNER_DECISION_REQUIRED":
+            letter = _section_letter(section)
+            label = letter if letter else str(section.get("sequence") or "-")
+            lines.append(f"Section {label} ({section.get('title', '')}): OWNER_DECISION_REQUIRED.")
+    if not lines:
+        lines.append("No outstanding owner decision recorded in this export.")
+    return lines
+
+
 def _status_line(record: Any) -> str:
     status = str(getattr(record, "status", "") or "").upper()
     revision = getattr(record, "revision", None)
@@ -185,6 +253,17 @@ def _record_payload(service: Any, kind: str, record_id: str, *, redact: bool) ->
             "approved_at": getattr(record, "approved_at", None),
             "reviewer": getattr(record, "reviewer", None),
             "provenance": list(getattr(record, "provenance", None) or []),
+            # Real stored revisions of this code, newest first (export appendices).
+            "revision_history": [
+                {
+                    "id": row.id,
+                    "revision": row.revision,
+                    "revision_label": row.revision_label,
+                    "status": str(row.status or ""),
+                    "is_current": bool(row.is_current),
+                }
+                for row in service.repository.list_program_revisions(record.code)
+            ],
             "sections": [
                 {
                     "id": s.id,
@@ -326,17 +405,33 @@ def _render_html(payload: dict[str, Any]) -> str:
         )
     if payload.get("record_type") == "program":
         parts.append(f"<p>{esc(str(payload.get('summary', '')))}</p>")
-        parts.append("<h2>Sections</h2><ol>")
-        for s in payload.get("sections", []):
-            parts.append(
-                f"<li><b>{esc(str(s.get('title', '')))}</b> "
-                f"[{esc(str(s.get('completion_state', '')))}]"
-                + (
-                    f" <i>source: {esc(str(s.get('source_reference') or ''))}</i>"
-                    if s.get("source_reference")
-                    else ""
+        parts.append("<h2>Table of contents</h2>")
+        sections = payload.get("sections", [])
+        if sections:
+            parts.append("<ol>")
+            for i, s in enumerate(sections, start=1):
+                anchor = _section_anchor(s, i)
+                letter = _section_letter(s)
+                label = letter if letter else str(s.get("sequence") or "-")
+                state = str(s.get("completion_state") or "-")
+                entry = f"{label}. {s.get('title', '')}"
+                parts.append(
+                    f'<li><a href="#{anchor}"><b>{esc(entry)}</b></a> — [{esc(state)}]</li>'
                 )
-                + f"<p>{esc(str(s.get('content', '')))}</p></li>"
+            parts.append("</ol>")
+        else:
+            parts.append("<p>No sections recorded.</p>")
+        parts.append("<h2>Sections</h2><ol>")
+        for i, s in enumerate(sections, start=1):
+            anchor = _section_anchor(s, i)
+            title = str(s.get("title", ""))
+            state = str(s.get("completion_state", ""))
+            source = str(s.get("source_reference") or "")
+            content = str(s.get("content", ""))
+            parts.append(
+                f'<li id="{anchor}"><b>{esc(title)}</b> [{esc(state)}]'
+                + (f" <i>source: {esc(source)}</i>" if source else "")
+                + f"<p>{esc(content)}</p></li>"
             )
         parts.append("</ol><h2>Planned targets</h2>")
         targets = payload.get("targets", [])
@@ -453,10 +548,22 @@ def _render_docx(payload: dict[str, Any], path: Path) -> None:
     doc.add_page_break()
 
     if payload.get("record_type") == "program":
+        # PR #10: required table of contents — lettered sections with explicit state.
+        doc.add_heading("Table of contents", level=1)
+        toc = _toc_entries(payload)
+        if toc:
+            for entry in toc:
+                doc.add_paragraph(entry)
+        else:
+            doc.add_paragraph("No sections recorded.")
+        doc.add_page_break()
         doc.add_heading("Summary", level=1)
         doc.add_paragraph(str(payload.get("summary", "")))
         doc.add_heading("Sections", level=1)
         for s in payload.get("sections", []):
+            # PR #10: A, D, J and Q start a new page (when the letter is available).
+            if _section_letter(s) in _PAGE_BREAK_LETTERS:
+                doc.add_page_break()
             doc.add_heading(f"{s.get('sequence')}. {s.get('title')}", level=2)
             doc.add_paragraph(f"State: {s.get('completion_state')}")
             if s.get("source_reference"):
@@ -500,7 +607,12 @@ def _render_docx(payload: dict[str, Any], path: Path) -> None:
                 doc.add_paragraph(f"Acceptance: {s.get('acceptance_criteria')}")
             if s.get("source_reference"):
                 doc.add_paragraph(f"Source: {s.get('source_reference')}")
-    doc.add_heading("Source register", level=1)
+    is_program = payload.get("record_type") == "program"
+    if is_program:
+        # PR #10 appendices: source register, revision history, approval blocks and
+        # outstanding owner decisions (Procedure keeps the plain register section).
+        doc.add_heading("Appendices", level=1)
+    doc.add_heading("Source register", level=2 if is_program else 1)
     register = payload.get("source_register") or []
     if register:
         table = doc.add_table(rows=1, cols=3)
@@ -518,6 +630,37 @@ def _render_docx(payload: dict[str, Any], path: Path) -> None:
             cells[2].text = " | ".join(part for part in (source, provenance) if part) or "-"
     else:
         doc.add_paragraph("No external sources recorded.")
+    if is_program:
+        doc.add_heading("Revision history", level=2)
+        history = payload.get("revision_history") or []
+        if history:
+            for row in history:
+                marker = " (current)" if row.get("is_current") else ""
+                label = f" ({row.get('revision_label')})" if row.get("revision_label") else ""
+                doc.add_paragraph(
+                    f"Revision {row.get('revision')}{label} — {row.get('status')}{marker}"
+                )
+        else:
+            doc.add_paragraph("No revision rows recorded for this code.")
+        doc.add_heading("Approval blocks", level=2)
+        status_up = str(payload.get("status", "")).upper()
+        attribution = "(declared attribution, not authentication)"
+        doc.add_paragraph(
+            f"Prepared by: {payload.get('author') or payload.get('created_by') or '-'} "
+            f"{attribution}"
+        )
+        doc.add_paragraph(f"Checked by: {payload.get('reviewer') or '-'} {attribution}")
+        if status_up == "APPROVED":
+            doc.add_paragraph(
+                f"Approved by: {payload.get('approver') or '-'} at "
+                f"{payload.get('approved_at') or '-'} {attribution}"
+            )
+        else:
+            doc.add_paragraph(f"Approved by: not recorded (status: {status_up or 'UNKNOWN'})")
+        doc.add_paragraph(f"Decision note: {payload.get('status_note') or '-'}")
+        doc.add_heading("Outstanding owner decisions", level=2)
+        for line in _outstanding_owner_decisions(payload):
+            doc.add_paragraph(line)
     doc.add_heading("Attribution notice", level=1)
     notice_para = doc.add_paragraph(str(payload.get("attribution_notice", "")))
     notice_para.alignment = WD_ALIGN_PARAGRAPH.LEFT
@@ -566,6 +709,18 @@ def _pdf_cover_lines(payload: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _pdf_toc_lines(payload: dict[str, Any]) -> list[str]:
+    """Table-of-contents page flow: lettered sections with explicit stored state."""
+    lines = ["Table of contents:", ""]
+    entries = _toc_entries(payload)
+    if not entries:
+        lines.append("  No sections recorded.")
+    for entry in entries:
+        lines.append(f"  {entry}")
+    lines.append("")
+    return lines
+
+
 def _pdf_flow_lines(payload: dict[str, Any], *, include_header: bool = True) -> list[str]:
     """Build the full logical line flow for the PDF; pagination happens at render time.
 
@@ -593,6 +748,9 @@ def _pdf_flow_lines(payload: dict[str, Any], *, include_header: bool = True) -> 
     if payload.get("record_type") == "program":
         lines += [str(payload.get("summary", "")), "", "Sections:"]
         for s in payload.get("sections", []):
+            # PR #10: A, D, J and Q start a new page (when the letter is available).
+            if _section_letter(s) in _PAGE_BREAK_LETTERS:
+                lines.append(_PAGE_BREAK_SENTINEL)
             lines.append(f"  {s.get('sequence')}. {s.get('title')} [{s.get('completion_state')}]")
             if s.get("source_reference"):
                 lines.append(f"     source: {s.get('source_reference')}")
@@ -639,7 +797,13 @@ def _pdf_flow_lines(payload: dict[str, Any], *, include_header: bool = True) -> 
             ):
                 if s.get(key):
                     lines.append(f"     {label}: {s.get(key)}")
-    lines += ["", "Source register:"]
+    is_program = payload.get("record_type") == "program"
+    if is_program:
+        # PR #10 appendices: source register, revision history, approval blocks and
+        # outstanding owner decisions (Procedure keeps the plain register section).
+        lines += ["", "Appendices:", "", "Source register:"]
+    else:
+        lines += ["", "Source register:"]
     register = payload.get("source_register") or []
     if not register:
         lines.append("  No external sources recorded.")
@@ -650,6 +814,34 @@ def _pdf_flow_lines(payload: dict[str, Any], *, include_header: bool = True) -> 
         provenance = _provenance_label(entry.get("provenance"))
         if provenance:
             lines.append(f"    provenance: {provenance}")
+    if is_program:
+        lines += ["", "Revision history:"]
+        history = payload.get("revision_history") or []
+        if not history:
+            lines.append("  No revision rows recorded for this code.")
+        for row in history:
+            marker = " (current)" if row.get("is_current") else ""
+            label = f" ({row.get('revision_label')})" if row.get("revision_label") else ""
+            lines.append(f"  Revision {row.get('revision')}{label} — {row.get('status')}{marker}")
+        lines += ["", "Approval blocks:"]
+        status_up = str(payload.get("status", "")).upper()
+        attribution = "declared attribution, not authentication"
+        lines.append(
+            "  Prepared by: "
+            f"{payload.get('author') or payload.get('created_by') or '-'} ({attribution})"
+        )
+        lines.append(f"  Checked by: {payload.get('reviewer') or '-'} ({attribution})")
+        if status_up == "APPROVED":
+            lines.append(
+                f"  Approved by: {payload.get('approver') or '-'} at "
+                f"{payload.get('approved_at') or '-'} ({attribution})"
+            )
+        else:
+            lines.append(f"  Approved by: not recorded (status: {status_up or 'UNKNOWN'})")
+        lines.append(f"  Decision note: {payload.get('status_note') or '-'}")
+        lines += ["", "Outstanding owner decisions:"]
+        for decision in _outstanding_owner_decisions(payload):
+            lines.append(f"  {decision}")
     lines += ["", str(payload.get("attribution_notice", ""))]
     return lines
 
@@ -713,6 +905,11 @@ def _render_pdf(payload: dict[str, Any], path: Path) -> None:
     def place(lines: list[str]) -> None:
         nonlocal page, page_number, y
         for raw in lines:
+            if raw == _PAGE_BREAK_SENTINEL:
+                page_number += 1
+                page = new_page(page_number)
+                y = _PDF_MARGIN
+                continue
             for line in _wrap(raw, max_chars):
                 if y > _PDF_PAGE_H - _PDF_MARGIN:
                     page_number += 1
@@ -721,11 +918,17 @@ def _render_pdf(payload: dict[str, Any], path: Path) -> None:
                 page.insert_text((_PDF_MARGIN, y), line, fontsize=9, fontname="helv")
                 y += _PDF_LINE
 
-    # Cover page first, then the record body always starts on a fresh page.
+    # Cover page first, then (programs) the table of contents, then the record body;
+    # each of those always starts on a fresh page.
     place(_pdf_cover_lines(payload))
     page_number += 1
     page = new_page(page_number)
     y = _PDF_MARGIN
+    if payload.get("record_type") == "program":
+        place(_pdf_toc_lines(payload))
+        page_number += 1
+        page = new_page(page_number)
+        y = _PDF_MARGIN
     place(_pdf_flow_lines(payload, include_header=False))
     doc.save(str(path))
     doc.close()

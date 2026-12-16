@@ -34,7 +34,7 @@ pip_audit==2.10.1
 platformdirs==4.15.1
 py-serializable==2.2.0
 Pygments==2.21.0
-pyparsing==3.3.3
+pyparsing==3.3.4
 requests==2.34.2
 rich==15.0.0
 sortedcontainers==2.4.0

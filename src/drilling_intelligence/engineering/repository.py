@@ -1092,6 +1092,19 @@ class EngineeringRepository:
             ).scalars()
         )
 
+    def list_program_revisions(self, code: str) -> list[DrillingProgram]:
+        """Every revision stored under one program code, newest first.
+
+        Read-only: used by the export appendices to show the real revision history
+        rows that exist in this workspace, never an inferred or fabricated timeline.
+        """
+        statement = (
+            select(DrillingProgram)
+            .where(DrillingProgram.code == str(code))
+            .order_by(DrillingProgram.revision.desc())
+        )
+        return list(self.session.execute(statement).scalars())
+
     def add_target(
         self,
         program_id: str,
