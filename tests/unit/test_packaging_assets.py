@@ -129,6 +129,10 @@ def test_build_script_pins_the_packaging_tools_and_verifies_outputs() -> None:
     assert "python -m PyInstaller" in script
     assert "packaging/prog_proc.spec" in script
     assert "dist/Prog-Proc/Prog-Proc.exe" in script
+    # Version recording must use distribution metadata: the hooks wheel has no
+    # top-level module (CI run 1 failed on `import pyinstaller_hooks_contrib`).
+    assert "importlib.metadata" in script
+    assert "pyinstaller_hooks_contrib" not in script
 
 
 def test_installer_script_reads_the_project_version_and_runs_makensis() -> None:

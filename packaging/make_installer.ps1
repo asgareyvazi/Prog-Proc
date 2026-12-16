@@ -7,7 +7,8 @@ $pyproject = Get-Content -Raw -Path "pyproject.toml"
 if ($pyproject -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "pyproject.toml has no project version" }
 $version = $Matches[1]
 
-$setup = "dist/Prog-Proc-Setup-$version.exe"
+# Backslashes: NSIS OutFile/SETUP_OUTFILE is a Windows path.
+$setup = "dist\Prog-Proc-Setup-$version.exe"
 makensis "/DPRODUCT_VERSION=$version" "/DSETUP_OUTFILE=$setup" "packaging/installer.nsi"
 if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
 

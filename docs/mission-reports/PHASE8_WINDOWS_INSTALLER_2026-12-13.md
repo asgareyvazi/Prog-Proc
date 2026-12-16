@@ -89,6 +89,8 @@
 
 این سند پس از push نوشته/تکمیل میشود؛ شناسهٔ runها و شمارش چکها عمداً ادعا نشده. پس از push فقط با `git push origin arena/7d0bc413-prog-proc` (fast-forward، بدون force) و `git merge-base --is-ancestor`، سه workflow (`CI`، `CI Windows`، `CI Windows Installer`) روی همان SHA پیگیری و شواهد (jobهای installer، آرتیفکت `windows-installer-a1`، جمع چکها) بهصورت **comment همان commit در GitHub** ثبت خواهد شد (همان الگوی فازهای ۱ تا ۷). تا آن زمان وضعیت فاز ۸ **PARTIAL / CI-PENDING** است. اگر CI قرمز شود، همان SHA اصلاحی بعدی است؛ قرمز پنهان یا به PASS تبدیل نمیشود.
 
+**افشای قرمزِ SHA اول:** اولین push (`1aa7f1fb435498c78d75de23aa05d449615d0a26`) با شکست `CI Windows Installer` (run `49811944065`، step «Build the one-folder application») مواجه شد: خط ثبت نسخهٔ ابزار در `build_windows.ps1` ماژول سطح بالای `pyinstaller_hooks_contrib` را import میکرد در حالی که آن distribution فایلهایش را زیر `PyInstaller/hooks/contrib` میگذارد (`ModuleNotFoundError`). رفع در SHA اصلاحی بعدی: ثبت نسخه با `importlib.metadata.version` (هر دو pin)، سختگیری بیشترِ smoke روی حذف میانبر بعد از uninstall، و مسیر `OutFile` NSIS با backslash — بدون هیچ تغییری در policy/آستانه/تستِ موجود. قرمز بودن `1aa7f1f` پنهان نمیشود و به PASS تبدیل نمیشود؛ «تأیید شده» فقط روی SHA سبزِ نهایی اعلام خواهد شد.
+
 ---
 
 ## ۵. دروازههای باقیمانده و محدودیت پذیرش

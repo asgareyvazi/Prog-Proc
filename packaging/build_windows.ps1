@@ -11,7 +11,10 @@ Write-Output "packaging pins: $PyInstallerPin $HooksPin"
 python -m pip install $PyInstallerPin $HooksPin
 if ($LASTEXITCODE -ne 0) { throw "pip install of the packaging pins failed" }
 
-python -c "import PyInstaller, pyinstaller_hooks_contrib as h; print('pyinstaller=' + PyInstaller.__version__); print('hooks=' + str(getattr(h, '__version__', 'unknown')))"
+# Record the installed tool versions through distribution metadata: the hooks
+# distribution ships files under PyInstaller/hooks/contrib, not a top-level
+# importable module (the first CI run proved that with a ModuleNotFound error).
+python -c "from importlib.metadata import version; print('pyinstaller=' + version('pyinstaller')); print('hooks=' + version('pyinstaller-hooks-contrib'))"
 if ($LASTEXITCODE -ne 0) { throw "could not record the packaging tool versions" }
 
 python -m PyInstaller --noconfirm --clean packaging/prog_proc.spec

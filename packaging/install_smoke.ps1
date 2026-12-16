@@ -36,6 +36,6 @@ if ($run.ExitCode -ne 0) { throw "installed app --smoke-test exited $($run.ExitC
 $uninstall = Start-Process -FilePath (Join-Path $installDir "Uninstall.exe") -ArgumentList "/S" -Wait -PassThru
 if ($uninstall.ExitCode -ne 0) { throw "silent uninstall exited $($uninstall.ExitCode)" }
 if (Test-Path $installDir) { throw "install directory still present after uninstall: $installDir" }
-if (Test-Path $shortcut) { Remove-Item -Force $shortcut }
+if (Test-Path $shortcut) { throw "Start Menu shortcut still present after uninstall: $shortcut" }
 
 Write-Output "install smoke: OK ($setup -> $installDir -> uninstalled)"
