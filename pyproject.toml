@@ -8,10 +8,12 @@ version = "0.0.2a0"
 description = "Prog-Proc - local-first desktop authoring for drilling programs and operational procedures."
 readme = "README.md"
 requires-python = ">=3.11"
-# The product target runtime is CPython 3.14 (see docs/DECISIONS.md ADR-0002).
-# The floor is 3.11 so the platform can be built, tested and demonstrated on
-# developer machines and CI images that do not yet ship 3.14. Code must not use
-# syntax/stdlib features newer than the floor.
+# Release runtime: the v1 Windows installer and the release baseline run on
+# CPython 3.11 (Phase 0 audit B-008; docs/DECISIONS.md ADR-64). The floor stays
+# 3.11 (ADR-0002) so the platform builds on images without 3.14; the CPython
+# 3.14 CI lanes are compatibility evidence, not release qualification, until
+# explicitly changed. Code must not use syntax/stdlib features newer than the
+# floor.
 license = "LicenseRef-Proprietary"
 authors = [{ name = "Prog-Proc Team" }]
 keywords = [

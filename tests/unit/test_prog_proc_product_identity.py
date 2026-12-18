@@ -61,6 +61,23 @@ def test_all_console_scripts_share_the_same_launcher_and_keep_package_name() -> 
     assert not {"rag", "digital-twin", "knowledge-graph"} & keywords
 
 
+def test_release_runtime_and_python_floor_are_locked_to_the_installer_pin() -> None:
+    """B-008: the comment matches the installer lane; the floor stays >=3.11."""
+    metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    project = metadata["project"]
+    assert project["requires-python"] == ">=3.11"
+    pyproject_text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    comment = pyproject_text.split("requires-python", 1)[1]
+    assert "ADR-64" in comment  # the release-runtime decision is cited at the pin
+    assert "CPython 3.11" in comment
+    assert "3.14" in comment  # compatibility lanes stay documented as non-release
+    decisions = (ROOT / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
+    assert "## ADR-64" in decisions
+    assert "release runtime" in decisions.lower()
+    workflow = (ROOT / ".github" / "workflows" / "ci-installer.yml").read_text(encoding="utf-8")
+    assert 'python-version: "3.11"' in workflow  # the shipped lane this ADR pins
+
+
 def test_launcher_parser_imports_without_any_qt_module() -> None:
     script = r"""
 import sys

@@ -94,7 +94,8 @@ to be found by somebody else.
 | `src/drilling_intelligence/search/index.py` | 1401 | `Exception` | reported | a malformed expression means "use the scan" |
 | `src/drilling_intelligence/search/service.py` | 615 | `Exception` | reported | a malformed record is reported, not fatal |
 | `src/drilling_intelligence/search/service.py` | 699 | `Exception` | reported | an unwritable data directory must not stop the app |
-| `src/drilling_intelligence/ui/app.py` | 149 | `Exception` | reported | the smoke contract is an exit code, never a dialog |
+| `src/drilling_intelligence/ui/app.py` | 175 | `Exception` | reported | a failed default degrades to the empty shell, never a blocked launch |
+| `src/drilling_intelligence/ui/app.py` | 206 | `Exception` | reported | the smoke contract is an exit code, never a dialog |
 | `src/drilling_intelligence/ui/authoring_pages.py` | 157 | `Exception` | reported | noqa marker |
 | `src/drilling_intelligence/ui/authoring_pages.py` | 234 | `Exception` | reported | noqa marker |
 | `src/drilling_intelligence/ui/authoring_pages.py` | 492 | `Exception` | reported | surfaced to the user, not swallowed |
@@ -198,5 +199,5 @@ to be found by somebody else.
 | kind | count |
 | --- | --- |
 | re-raised | 18 |
-| reported | 127 |
+| reported | 128 |
 | suppressed | 39 |

@@ -64,6 +64,16 @@
 > the final Phase 6 commit is recorded separately on GitHub. See
 > [`PHASE6_EXPORT_ACCEPTANCE_2026-12-13.md`](mission-reports/PHASE6_EXPORT_ACCEPTANCE_2026-12-13.md).
 
+> **Current implementation note — 2026-12-18:** Phase 9 closed the two remaining buildable
+> clauses of this audit: B-007's first-run automatic default-workspace creation (bare launch
+> builds the local-app-data workspace, stamps the schema, opens it, degrades to the empty shell
+> on failure; explicit `--workspace` wins) and B-008's documentation/decision inconsistency
+> (**ADR-64** release runtime CPython 3.11 per the installer pin, corrected pyproject comment,
+> `requires-python` stays `>=3.11`, identity-test lock). What remains under B-007 is exactly the
+> physical part — Windows 10/11 and clean-machine acceptance — plus whole-row acceptance, as
+> written below. See
+> [`PHASE9_FIRST_RUN_WORKSPACE_2026-12-18.md`](mission-reports/PHASE9_FIRST_RUN_WORKSPACE_2026-12-18.md).
+
 > **Current implementation note — 2026-12-13:** B-003 / PR #6 was qualified on
 > `7d8738faedd89cbb21c77415fe6271a3d538852a`; B-004 / PR #7 received a bounded
 > authoring-hardening slice qualified on `9706554d36c43eafb08bd3d4d98d68ee997c012a`.
@@ -256,6 +266,8 @@ Impact: the software cannot be delivered as the requested Windows 10/11 64-bit E
 
 Fix: add PyInstaller one-folder or one-file build, then wrap with an EXE installer. The installer must create Start Menu shortcut, local app data workspace defaults, and include license/README.
 
+2026-12-18 implementation note (Phase 9; packaging half was Phase 8): the "local app data workspace defaults" clause is implemented in `src/drilling_intelligence/ui/app.py` — `_default_workspace_root()` resolves the `PROG_PROC_DEFAULT_WORKSPACE` override / `%LOCALAPPDATA%` / `$XDG_DATA_HOME` / `~/.local/share` chain and appends `Prog-Proc/workspace`; `_ensure_default_workspace()` creates it with marker + schema stamp on first run, reuses an existing workspace, refuses a foreign markerless directory, and on any failure prints a stderr note and returns `""` so the shell opens exactly as before (never a blocked launch). `main()` wires it only when `--workspace` is absent, and the `--workspace` help documents the default. Covered by `tests/unit/test_first_run_workspace.py` (11 tests) and a real-Qt subprocess test that asserts the default directory exists and the window's workspace label shows it. Still open from this row: physical Windows 10/11 and clean-machine acceptance, and whole-B-007 acceptance (content acceptance and company templates are owner-gated).
+
 ### B-008 — Python/runtime target is inconsistent with requested packaging
 
 Evidence:
@@ -266,6 +278,8 @@ Evidence:
 Impact: release reproducibility is unclear.
 
 Fix: use Python 3.11 for the v1 Windows installer because the new baseline CI lane and user's requested target are aligned there. Leave broader Python compatibility tests as non-release evidence until explicitly changed.
+
+2026-12-18 closure note (Phase 9): recorded as **ADR-64** in `docs/DECISIONS.md` — the v1 release runtime is CPython 3.11 (the `ci-installer.yml` pin), the cp3.14 lanes remain compatibility evidence, `requires-python` stays `>=3.11`, and changing the release runtime later requires a new ADR. The `pyproject.toml` comment that named 3.14 as the product target was rewritten to match, and `tests/unit/test_prog_proc_product_identity.py` locks the floor string, the ADR-64 citation and the installer's `python-version: "3.11"` together. Row closed; no dependency range or policy changed.
 
 ### B-009 — Existing open PR #2 is out of scope for this product mission
 

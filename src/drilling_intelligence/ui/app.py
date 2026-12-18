@@ -11,6 +11,7 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .product_identity import (
@@ -34,7 +35,14 @@ def build_parser() -> argparse.ArgumentParser:
         prog=DESKTOP_COMMAND,
         description=PRODUCT_DESCRIPTION,
     )
-    parser.add_argument("--workspace", "-w", help="existing Prog-Proc workspace directory")
+    parser.add_argument(
+        "--workspace",
+        "-w",
+        help=(
+            "existing Prog-Proc workspace directory (default: the first-run "
+            "workspace under the local app data directory)"
+        ),
+    )
     parser.add_argument("--well", help="well id or name to select after opening")
     parser.add_argument("--config", help="optional existing global settings TOML")
     parser.add_argument(
@@ -124,6 +132,55 @@ def _write_smoke_failure(failure: Exception) -> None:
         print(f"smoke-test failed: {failure!r}", file=sys.stderr)
 
 
+def _default_workspace_root() -> Path:
+    """Resolve the first-run default workspace root for this platform.
+
+    ``PROG_PROC_DEFAULT_WORKSPACE`` overrides the location (tests and portable
+    installs). Otherwise the root lives under the platform's local application
+    data directory — ``%LOCALAPPDATA%\\Prog-Proc\\workspace`` on Windows and
+    ``$XDG_DATA_HOME/Prog-Proc/workspace`` (falling back to
+    ``~/.local/share/Prog-Proc/workspace``) elsewhere. This is the "local app
+    data workspace defaults" clause of the B-007 audit row.
+    """
+    override = os.environ.get("PROG_PROC_DEFAULT_WORKSPACE")
+    if override:
+        return Path(override)
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        base = Path(local_app_data)
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+    return base / PRODUCT_NAME / "workspace"
+
+
+def _ensure_default_workspace() -> str:
+    """Create (or validate) the first-run default workspace; ``""`` on failure.
+
+    An installed copy must start usable (B-007: first-run automatic
+    default-workspace creation). A failure never blocks the launch: it is
+    reported on stderr and the shell opens without a workspace, exactly as
+    before this default existed. The schema is stamped here on creation, the
+    same installed-wheel contract the ``--smoke-test`` self-check proves.
+    """
+    from ..config.settings import Settings
+    from ..wells.workspace import Workspace
+
+    root = _default_workspace_root()
+    try:
+        workspace = Workspace.open(root, Settings.load(None), create=not root.exists())
+        try:
+            _ = workspace.database  # stamp the schema on first run, like the installed wheel
+        finally:
+            workspace.close()
+    except Exception as exc:  # noqa: BLE001 - a failed default degrades to the empty shell, never a blocked launch
+        print(
+            f"{PRODUCT_NAME} could not prepare the default workspace at {root}: {exc}",
+            file=sys.stderr,
+        )
+        return ""
+    return str(root)
+
+
 def _run_smoke(arguments: list[str], args: argparse.Namespace) -> int:
     """Run the packaged self-check with every failure converted to an exit code.
 
@@ -181,6 +238,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     application.setApplicationName(PRODUCT_NAME)
     application.setApplicationDisplayName(PRODUCT_DISPLAY_NAME)
     application.setOrganizationName(ORGANIZATION_NAME)
+    if not args.workspace:
+        # First-run default (B-007): a bare launch starts in the workspace under
+        # local app data; an explicit --workspace always wins.
+        args.workspace = _ensure_default_workspace()
     window = _build_window(args)
     window.show()
     code = int(application.exec())

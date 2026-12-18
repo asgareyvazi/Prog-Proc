@@ -11,6 +11,15 @@
 > acceptance — plus first-run automatic default-workspace creation, as written
 > in the audit. See `docs/mission-reports/PHASE8_WINDOWS_INSTALLER_2026-12-13.md`.
 
+> **2026-12-18 bounded first-run/runtime update:** the acceptance-matrix "Installer / first run"
+> clause of B-007 gains its non-physical half: a bare `prog-proc-ui` launch creates the default
+> workspace under the local app data directory, stamps the schema and opens it, degrading to the
+> empty shell on failure; `--workspace` overrides it. B-008 is closed by **ADR-64** (release
+> runtime CPython 3.11, matching the installer pin; floor `>=3.11` unchanged) plus the corrected
+> pyproject comment and an identity-test lock. Physical Windows 10/11 and clean-machine
+> acceptance, whole-B-007 acceptance and content gates remain open. See
+> `docs/mission-reports/PHASE9_FIRST_RUN_WORKSPACE_2026-12-18.md`.
+
 > **2026-12-13 bounded export-layout update:** the acceptance-matrix "Export" row's
 > remaining PR #10 layout keys are now implemented for Program exports: the required
 > table of contents over lettered sections A–Q with explicit stored placeholder state,

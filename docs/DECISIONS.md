@@ -3117,3 +3117,36 @@ proves promotion does not invent from prose.
 **Lifecycle qualification follow-up (2026-11-06; implementation, not a new product policy).** On code/test SHA `b3163bfef511fc93bd0fb57972f0cd672ab6c66c`, a source supersession sets the predecessor to `SUPERSEDED`, preserves its previous lifecycle in `prior_status`, and creates the successor as `DRAFT` without inheriting `approved_by`/`approved_at`. Lesson code identity is globally unique after trim + Unicode casefold among current rows; repository create/update/revision, promotion, and the database partial unique index enforce the rule. Focused lesson and exception tests passed 95/95; full Linux/Ubuntu/Windows suites passed on that exact SHA (see the Persian closure report). This note documents tested lifecycle behavior and does not authorize a source-removal or code-rename policy.
 
 **Owner-gated gap.** If a source revision removes or changes a lesson code without an explicit successor, disposition/linking semantics remain unspecified. An isolated audit showed the resulting chain is refused by the chain validator when no current or withdrawn disposition exists, but the product does not yet define a complete approved behavior for source removal/rename. Do not infer automatic deletion, withdrawal, code reuse, or linkage; see `docs/PRODUCT_DECISIONS_REQUIRED.md`.
+
+---
+
+## ADR-64 — The v1 release runtime is CPython 3.11; 3.14 stays compatibility evidence
+
+**Status:** accepted (2026-12-16)
+
+**Context.** The Phase 0 production-readiness audit row B-008 recorded an
+inconsistency: `pyproject.toml` set the floor to 3.11 while its comment named
+CPython 3.14 as the product target (ADR-0002), and the requested deliverable —
+a Windows 10/11 64-bit EXE installer — needs one pinned runtime to build
+against. The audit's fix is explicit: use Python 3.11 for the v1 Windows
+installer because the baseline CI lane and the requested target align there,
+and leave the broader Python compatibility tests as non-release evidence until
+explicitly changed. The Phase 8 installer workflow (`.github/workflows/ci-installer.yml`)
+already builds and smokes the installer on CPython 3.11; this ADR records the
+decision that fact rests on.
+
+**Decision.**
+
+*   **Release runtime = CPython 3.11.** The v1 Windows installer, its install
+    smoke, and the release baseline run on CPython 3.11. The `requires-python`
+    floor stays `>=3.11`; no dependency range or policy changes with this
+    decision.
+*   **CPython 3.14 lanes are compatibility evidence, not release
+    qualification.** The cp3.14 CI legs (Linux, Ubuntu 26.04, Windows) keep
+    running and keep their existing gates; passing them does not qualify a
+    release, and failing them does not by itself block one — they exist to keep
+    the floor honest until the release runtime is explicitly changed.
+*   **ADR-0002 stands, refined in part.** The floor (3.11) and the long-term
+    target (3.14) are unchanged for development; ADR-64 only pins which runtime
+    *ships* in v1. Changing the release runtime later requires a new ADR that
+    names the new installer lane, exactly as this row demanded for 3.11.

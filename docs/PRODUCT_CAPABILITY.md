@@ -72,6 +72,22 @@
 > See
 > [`docs/mission-reports/PHASE7_EXPORT_LAYOUT_2026-12-13.md`](mission-reports/PHASE7_EXPORT_LAYOUT_2026-12-13.md).
 
+> **Phase 9 first-run/runtime slice — 2026-12-18:** a bounded slice closes the two
+> remaining buildable audit clauses. A bare desktop launch now creates and validates the
+> default workspace under the local app data directory (`%LOCALAPPDATA%\Prog-Proc\workspace`,
+> `$XDG_DATA_HOME/Prog-Proc/workspace`, `PROG_PROC_DEFAULT_WORKSPACE` override), stamps the
+> schema and opens it, with explicit `--workspace` always winning and any failure degrading
+> to the empty shell instead of blocking startup. **ADR-64** records CPython 3.11 as the v1
+> release runtime (the `ci-installer.yml` pin); the pyproject comment now matches it,
+> `requires-python` stays `>=3.11`, the 3.14 lanes stay compatibility evidence, and an
+> identity test locks the three together. Eleven unit tests plus a real offscreen Qt test
+> prove the contract; `docs/exception_inventory.md` regenerated (185 handlers). This adds no
+> engineering value or operating instruction and changes no schema, migration, dependency
+> range, CI gate, coverage threshold or package identity. Physical Windows 10/11 and
+> clean-machine acceptance, whole-B-007 acceptance, guided first-run UX and content/company
+> template gates remain open. See
+> [`docs/mission-reports/PHASE9_FIRST_RUN_WORKSPACE_2026-12-18.md`](mission-reports/PHASE9_FIRST_RUN_WORKSPACE_2026-12-18.md).
+
 > **Phase 8 Windows-installer slice — 2026-12-13:** a bounded B-007 / PR #11
 > slice adds the packaging pipeline: PyInstaller one-folder build of the Qt app,
 > NSIS per-user EXE installer with Start Menu shortcut and README/license, an
