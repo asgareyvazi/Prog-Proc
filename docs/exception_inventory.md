@@ -182,7 +182,6 @@ to be found by somebody else.
 | `src/drilling_intelligence/wells/workspace.py` | 298 | `Exception` | suppressed | dispose is best-effort during close |
 | `tools/coverage_report.py` | 348 | `Exception` | suppressed | noqa marker |
 | `tools/coverage_report.py` | 446 | `Exception` | suppressed | noqa marker |
-| `tools/pytest_shard.py` | 87 | `Exception` | reported | a digest must never crash collection |
 | `tools/pytest_totals.py` | 225 | `Exception` | suppressed | any import probe failure means not available |
 | `tools/qt_coverage_gate.py` | 618 | `Exception` | reported | any parsing error is a validation error |
 | `tools/qt_coverage_gate.py` | 794 | `Exception` | suppressed | noqa marker |
@@ -199,5 +198,5 @@ to be found by somebody else.
 | kind | count |
 | --- | --- |
 | re-raised | 18 |
-| reported | 128 |
+| reported | 127 |
 | suppressed | 39 |

@@ -50,13 +50,18 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def _ini_digest(config: pytest.Config | None) -> str:
-    """Deterministic pytest-configuration digest using only supported APIs.
+    """Deterministic digest of the project pytest configuration source.
 
-    ``Config.inicfg`` is deprecated; instead we hash the ini file bytes from
-    ``config.inipath`` plus every ini key declared in that file resolved through
-    the supported ``config.getini`` API. Command-line ``-o`` overrides are
-    included explicitly so two jobs with different overrides cannot share a
-    digest.
+    The digest covers the bytes of the inifile that pytest selected, the
+    command-line ``-o`` overrides, and the inifile name. It deliberately does
+    NOT resolve ``config.getini`` values: those depend on which plugins are
+    installed in the running environment (observed locally: the same pinned
+    collection produced two different digests with and without pytest-xdist),
+    so a resolved-value digest made shard identity depend on runner plugin
+    state rather than on the configuration. Collection identity is still
+    proven by the node-ID universe compared alongside this digest, and a lost
+    or substituted inifile still changes the digest because the file bytes and
+    the file name change.
     """
     if config is None:
         return hashlib.sha256(_canonical({"pytest_ini": {}, "pytest_ini_file": None})).hexdigest()
@@ -69,30 +74,7 @@ def _ini_digest(config: pytest.Config | None) -> str:
             file_bytes = Path(inipath).read_bytes()
         except OSError:
             file_bytes = b""
-    declared: dict[str, Any] = {}
-    if file_name and file_name.endswith((".toml", ".cfg", ".ini")):
-        try:
-            if file_name.endswith(".toml"):
-                import tomllib
-
-                raw = tomllib.loads(file_bytes.decode("utf-8", "replace"))
-                declared = dict(raw.get("tool", {}).get("pytest", {}).get("ini_options", {}))
-            else:
-                import configparser
-
-                parser = configparser.ConfigParser()
-                parser.read_string(file_bytes.decode("utf-8", "replace"))
-                section = "pytest" if parser.has_section("pytest") else parser.default_section
-                declared = dict(parser[section]) if parser.has_section(section) else {}
-        except Exception:  # noqa: BLE001 - a digest must never crash collection
-            declared = {}
-    resolved = {}
-    for key in sorted(declared):
-        try:
-            resolved[key] = repr(config.getini(key))
-        except (ValueError, KeyError):
-            resolved[key] = "<unavailable>"
-    overrides = {}
+    overrides: dict[str, str] = {}
     override_ini = getattr(getattr(config, "option", None), "override_ini", None)
     if override_ini:
         for item in override_ini:
@@ -101,9 +83,9 @@ def _ini_digest(config: pytest.Config | None) -> str:
     return hashlib.sha256(
         _canonical(
             {
-                "pytest_ini": resolved,
-                "pytest_ini_overrides": overrides,
+                "pytest_ini_file": file_name,
                 "pytest_ini_file_sha256": hashlib.sha256(file_bytes).hexdigest(),
+                "pytest_ini_overrides": overrides,
             }
         )
     ).hexdigest()

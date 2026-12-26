@@ -114,3 +114,36 @@ def test_ci_collection_and_shard_commands_keep_rootdir_pins() -> None:
         assert "-c pyproject.toml" in block
         assert "--rootdir=." in block
     assert "--progproc-expected-manifest canonical-collection/pytest-collection.json" in shard
+
+
+def test_digest_is_independent_of_installed_plugin_set(tmp_path: Path) -> None:
+    # The digest once resolved config.getini values, which changed with the plugin set
+    # (pytest-xdist present vs absent gave different digests for the same pinned config).
+    project = _project(tmp_path)
+    digests = []
+    for index, extra in enumerate(([], ["-p", "no:cacheprovider"])):
+        manifest = tmp_path / f"manifest-{index}.json"
+        run = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "--collect-only",
+                "-q",
+                "-p",
+                "tools.pytest_shard",
+                *PINS,
+                *IDENTITY,
+                *extra,
+                "--progproc-collection-manifest",
+                str(manifest),
+            ],
+            cwd=project,
+            env=_env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert run.returncode == 0, run.stdout + run.stderr
+        digests.append(json.loads(manifest.read_text())["pytest_config_sha256"])
+    assert digests[0] == digests[1]
