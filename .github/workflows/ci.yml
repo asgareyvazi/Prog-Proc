@@ -462,7 +462,7 @@ jobs:
       - name: Collect complete pytest universe
         run: >-
           xvfb-run -a -s "-screen 0 1280x1024x24" python -m pytest --collect-only -q
-          --strict-markers -p tools.pytest_shard
+          --strict-markers -c pyproject.toml --rootdir=. -p tools.pytest_shard
           --progproc-collection-manifest pytest-collection.json
           --progproc-head-sha "${GITHUB_SHA}"
           --progproc-run-id "${GITHUB_RUN_ID}"
@@ -546,7 +546,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x1024x24" python tools/ci_pytest.py
           --output pytest-output.txt --exit-file pytest-exit.txt
           --state-file pytest-run-state.txt -- --junitxml=pytest-junit.xml
-          -p tools.pytest_shard
+          -c pyproject.toml --rootdir=. -p tools.pytest_shard
           --progproc-collection-manifest observed-collection.json
           --progproc-expected-manifest canonical-collection/pytest-collection.json
           --progproc-selection-result shard-selection.json
