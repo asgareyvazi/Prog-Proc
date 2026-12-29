@@ -3150,3 +3150,17 @@ decision that fact rests on.
     target (3.14) are unchanged for development; ADR-64 only pins which runtime
     *ships* in v1. Changing the release runtime later requires a new ADR that
     names the new installer lane, exactly as this row demanded for 3.11.
+
+## ADR-65 — Owner-delegated answers to the open product decisions: keep the fail-closed defaults for v1 (2026-12-29)
+
+**Status:** Accepted for v1. Delegated by the owner, who asked for all open items to be answered in the optimal way and executed.
+
+**Context.** `docs/PRODUCT_DECISIONS_REQUIRED.md` lists five open milestone decisions (OpenAI-compatible adapter, embedding sidecar, skills runtime, additional calculation method, additional document-class writer) and one open question on source-revision lesson disappearance. Each carries a safe default, and the register forbids implementing any of them before written acceptance evidence exists.
+
+**Decision.**
+
+* Each open item is answered with its safe default, recorded in the register under "Recorded answers — 2026-12-29". No new adapter, vector store, skill executor, calculation method, document writer or lesson-revision behaviour is added in v1.
+* The fail-closed behaviour tested by `tests/unit/test_product_decisions.py` is the v1 behaviour and remains authoritative.
+* Items that need physical hardware, a clean machine, content acceptance, company templates, PostgreSQL, MinerU/OCR or field use stay NOT RUN / NOT QUALIFIED / OWNER-GATED and are not closed by this ADR.
+
+**Consequences.** v1 scope is closed on the product side. Reopening any item requires a new dated section in the register with written evidence, and a new ADR that replaces this one for that item.

@@ -207,6 +207,19 @@ row);
 
 ---
 
+## Recorded answers — 2026-12-29 (delegated by the owner; ADR-65)
+
+The owner asked for the open items to be answered in the optimal way and executed. For v1 the optimal answer is to **record the safe default for each item as the decision** and to build nothing new. Each of the five open decisions above needs written acceptance evidence before code (see its own section), and item 6 of the 2026-11-06 question explicitly authorizes no code change, so implementing any of them now would invent product behaviour the owner has not specified. The answers are therefore:
+
+- **1. OpenAI-compatible adapter — keep unsupported.** No request is sent and no key is read. A future adapter needs its request/response contract, timeouts and no-key-logging tests first.
+- **2. Embedding sidecar — keep unavailable.** Keyword and structured SQLite search remain the only retrieval path; no vector column is added to a domain table.
+- **3. Skills runtime — keep unused.** The `skill` tables stay declared and unread; nothing exposes them as tools.
+- **4. Additional calculation method — none.** NPT roll-up V1 remains the only executable method.
+- **5. Additional document-class writer — none.** Coverage levels stay as recorded in `docs/DOCUMENT_DOMAIN_COVERAGE.md`; extraction keeps artefacts and promotion invents no rows.
+- **6. Source-revision lesson disappearance/change — keep fail-closed.** No automatic rename, code reuse, withdrawal, deletion or successor link. The existing chain validation stays in force. The register's own caveat still applies: not every source-removal write path is proven fail-closed.
+
+Not decided here, and still owner-gated or NOT RUN: physical Windows 10/11 acceptance, clean-machine acceptance, final DOCX/PDF content acceptance, company templates, PostgreSQL, MinerU/OCR and field use. A later owner decision reopens any item by adding a new dated section and an ADR, as described under "How to answer one of these".
+
 ## Still excluded
 
 Risk scores, currency conversion, AFE rules, plan-versus-actual dashboards,
