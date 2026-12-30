@@ -413,10 +413,13 @@ class ReviewController:
                 (1500.0, 30.0, 90.0),
                 (2000.0, 30.0, 90.0),
             ]
+            station_rows: list[tuple[str, float, float, float]] = []
             for seq, (md, inc, az) in enumerate(stations, start=1):
+                station_id = new_id("stn")
+                station_rows.append((station_id, md, inc, az))
                 session.add(
                     SurveyStation(
-                        id=new_id("stn"),
+                        id=station_id,
                         survey_run_id=run.id,
                         well_id=well_d.id,
                         sequence=seq,
@@ -574,13 +577,14 @@ class ReviewController:
             well_id=well_d.id,
             stations=[
                 {
+                    "station_id": station_id,
                     "md": md,
                     "md_unit": "m",
                     "inclination_deg": inc,
                     "azimuth_deg": az,
                     "source_reference": f"survey_run:{run.id}",
                 }
-                for md, inc, az in stations
+                for station_id, md, inc, az in station_rows
             ],
             north_reference="grid",
             datum="SYNTHETIC-DATUM",
@@ -591,6 +595,7 @@ class ReviewController:
             "root": str(root_path),
             "workspace": str(root_path / "workspace"),
             "wells": [well_v.id, well_d.id],
+            "well_id": well_d.id,
             "program_id": program.id,
             "procedure_id": procedure.id,
             "survey_run_id": run.id,
