@@ -31,7 +31,9 @@ def test_demo_button_builds_and_opens_the_synthetic_workspace(
         qt_app.processEvents()
         assert not errors, errors
         assert window.controller.workspace is not None
-        assert "SYNTHETIC" in window.status_label.text()
+        # The status label is transient: a later intake refresh overwrites it (CI cp3.14 saw
+        # "Intake queue contains 0 item(s)."), so the durable proof is the workspace label.
+        assert "SYNTHETIC" in window.workspace_label.text()
     finally:
         window.close()
         release_top_level_widgets(qt_app)
