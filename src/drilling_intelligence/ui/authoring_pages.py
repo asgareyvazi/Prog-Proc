@@ -981,9 +981,9 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         parameter_layout.addWidget(self.step_parameters_table)
         parameter_buttons = QHBoxLayout()
         self.step_parameter_add_button = QPushButton("Add parameter")
-        self.step_parameter_add_button.clicked.connect(self._add_parameter_row)
+        self.step_parameter_add_button.clicked.connect(self._on_add_parameter_clicked)
         self.step_parameter_remove_button = QPushButton("Remove selected")
-        self.step_parameter_remove_button.clicked.connect(self._remove_parameter_rows)
+        self.step_parameter_remove_button.clicked.connect(self._on_remove_parameter_clicked)
         parameter_buttons.addWidget(self.step_parameter_add_button)
         parameter_buttons.addWidget(self.step_parameter_remove_button)
         parameter_layout.addLayout(parameter_buttons)
@@ -1519,6 +1519,13 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         table.setRowCount(0)
         for row in rows:
             self._append_parameter_row(row)
+
+    def _on_add_parameter_clicked(self) -> None:
+        # clicked() passes a bool; this wrapper keeps it out of the row argument.
+        self._append_parameter_row()
+
+    def _on_remove_parameter_clicked(self) -> None:
+        self._remove_parameter_rows()
 
     def _append_parameter_row(self, row: ParameterRow | None = None) -> None:
         row = row or ParameterRow(name="", value_text="", unit="", source_reference="")

@@ -26,8 +26,17 @@ Status: **PARTIAL / CI-PENDING**. This is one slice of the UI brief. It is not a
 | mypy `structured_parameters.py` | local | no issues |
 | mypy `authoring_pages.py` | local | 7 errors, all pre-existing (`Function is missing`, `well_id` type). None fall inside the edited hunks. |
 | Unit selection `-k "authoring or parameter or structured or template or procedure"` | local | passed |
-| Qt widget and `tests/ui/test_authoring_pages.py` | CI only | **NOT RUN locally**: `libGL.so.1` missing in the sandbox and apt has no mirror |
+| Signal wiring guard (all `ui/*.py`) | `tests/unit/test_authoring_signal_wiring.py` | red before fix, green after |
+| Qt widget and `tests/ui/test_authoring_pages.py` | CI only | **NOT RUN locally**: the sandbox has no Mesa/libGL and no apt mirror. A test-only stub library did not get Qt to load (ld.so version check). |
 | Screenshots at 1280×800, 1366×768, 1920×1080 | — | **NOT RUN** (no Qt in sandbox; CI does not capture screenshots) |
+
+## CI finding on the first push (c138f66) and its fix
+
+- `CI Windows Installer` failed on c138f66 in both attempts (`installed app --smoke-test` exit 1, then exit -1073741819).
+- Control: the same workflow re-run on the previous SHA a0c297b passed on the current runner image, so the runner was not the cause.
+- Root cause: `clicked.connect(self._add_parameter_row)` named a method that did not exist (the method was `_append_parameter_row`). It raised AttributeError while `MainWindow` was built, which the smoke test runs. ruff and mypy did not catch it because the `__init__` is unannotated.
+- Fix: two explicit wrapper slots (`_on_add_parameter_clicked`, `_on_remove_parameter_clicked`). They keep the bool that `clicked()` passes out of the row argument.
+- Guard: `tests/unit/test_authoring_signal_wiring.py` checks, without Qt, that every `connect(self.<name>)` in every `ui/*.py` module names a defined member. Before the fix it failed with `(984, '_add_parameter_row')`; after the fix it passes.
 
 ## Not done (remaining UI brief work)
 
