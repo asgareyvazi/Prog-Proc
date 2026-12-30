@@ -38,6 +38,11 @@ Status: **PARTIAL / CI-PENDING**. This is one slice of the UI brief. It is not a
 - Fix: two explicit wrapper slots (`_on_add_parameter_clicked`, `_on_remove_parameter_clicked`). They keep the bool that `clicked()` passes out of the row argument.
 - Guard: `tests/unit/test_authoring_signal_wiring.py` checks, without Qt, that every `connect(self.<name>)` in every `ui/*.py` module names a defined member. Before the fix it failed with `(984, '_add_parameter_row')`; after the fix it passes.
 
+## Second CI finding on ccda625 and its fix
+
+- `CI` failed on `test_the_inventory_on_disk_matches_the_tree` (`tests/unit/test_exception_policy.py`): the generated `docs/exception_inventory.md` still had the old line numbers for `ui/authoring_pages.py`, because the new parameter code moved them. No handler was added or removed.
+- Fix: regenerated the inventory with the official `tools/exception_review.py --markdown`. Only 31 `authoring_pages.py` rows changed (line numbers). `--check` reports 184 broad handlers, every suppression documented. The exception-policy tests pass locally.
+
 ## Not done (remaining UI brief work)
 
 - Phase 0.2 installer status unification: not started.
