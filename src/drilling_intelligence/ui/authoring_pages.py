@@ -53,6 +53,7 @@ from ..engineering.templates import (
     format_template_version_summary,
 )
 from .authoring_errors import describe_authoring_error
+from .structured_evidence import EvidenceRow, evidence_from_rows
 from .structured_parameters import (
     ParameterRow,
     parameters_from_rows,
@@ -1053,11 +1054,25 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         self.exec_outcome_combo.addItems(["EXECUTED", "NOT_EXECUTED", "DEVIATED"])
         self.exec_note_input = QLineEdit()
         self.exec_note_input.setPlaceholderText("optional note")
-        self.exec_evidence_input = QTextEdit()
-        self.exec_evidence_input.setPlaceholderText(
-            'JSON array of source/evidence references, e.g. [{"source_reference":"DDR-01", "locator":{"page":1}}]'
+        self.exec_evidence_table = QTableWidget(0, 4)
+        self.exec_evidence_table.setHorizontalHeaderLabels(
+            ["Source reference", "Document ID", "Version ID", "Locator (key=value; ...)"]
         )
-        self.exec_evidence_input.setMaximumHeight(72)
+        self.exec_evidence_table.horizontalHeader().setStretchLastSection(True)
+        self.exec_evidence_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.exec_evidence_table.setMaximumHeight(120)
+        evidence_box = QWidget()
+        evidence_layout = QVBoxLayout(evidence_box)
+        evidence_layout.setContentsMargins(0, 0, 0, 0)
+        evidence_layout.addWidget(self.exec_evidence_table)
+        evidence_buttons = QHBoxLayout()
+        self.exec_evidence_add_button = QPushButton("Add reference")
+        self.exec_evidence_add_button.clicked.connect(self._on_add_evidence_clicked)
+        self.exec_evidence_remove_button = QPushButton("Remove selected")
+        self.exec_evidence_remove_button.clicked.connect(self._on_remove_evidence_clicked)
+        evidence_buttons.addWidget(self.exec_evidence_add_button)
+        evidence_buttons.addWidget(self.exec_evidence_remove_button)
+        evidence_layout.addLayout(evidence_buttons)
         self.exec_record_button = QPushButton("Record execution on selected step")
         self.exec_policy_label = QLabel(
             "Execution is blocked until an approved, current Procedure and exact current Program link are selected."
@@ -1068,7 +1083,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         exec_form.addRow("Performed by", self.exec_performer_input)
         exec_form.addRow("Outcome", self.exec_outcome_combo)
         exec_form.addRow("Note", self.exec_note_input)
-        exec_form.addRow("Evidence references (JSON)", self.exec_evidence_input)
+        exec_form.addRow("Evidence references", evidence_box)
         exec_form.addRow(self.exec_policy_label)
         exec_form.addRow(
             QLabel(
@@ -1237,17 +1252,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             self._notify("Performed-by attribution is required.")
             return
         try:
-            evidence_text = self.exec_evidence_input.toPlainText().strip()
-            try:
-                evidence = json.loads(evidence_text) if evidence_text else []
-            except json.JSONDecodeError as exc:
-                raise ValueError(
-                    f"Evidence JSON is invalid at line {exc.lineno}, column {exc.colno}: {exc.msg}"
-                ) from exc
-            if not isinstance(evidence, list) or any(
-                not isinstance(item, dict) for item in evidence
-            ):
-                raise ValueError("Evidence must be a JSON array containing only objects.")
+            evidence = evidence_from_rows(self._evidence_rows())
             with _workspace_session(self._workspace()) as session:
                 _repo, service = self._services(session)
                 event = service.record_step_execution(
@@ -1567,6 +1572,61 @@ class ProcedureBuilderPage(_AuthoringPageBase):
 
     def _remove_parameter_rows(self) -> None:
         table = self.step_parameters_table
+        selected = sorted({index.row() for index in table.selectionModel().selectedRows()})
+        for index in reversed(selected):
+            table.removeRow(index)
+
+    def _on_add_evidence_clicked(self) -> None:
+        self._append_evidence_row()
+
+    def _on_remove_evidence_clicked(self) -> None:
+        self._remove_evidence_rows()
+
+    def _append_evidence_row(self, row: EvidenceRow | None = None) -> None:
+        row = row or EvidenceRow(
+            source_reference="", document_id="", document_version_id="", locator_text=""
+        )
+        table = self.exec_evidence_table
+        index = table.rowCount()
+        table.insertRow(index)
+        for column, text in enumerate(
+            (row.source_reference, row.document_id, row.document_version_id, row.locator_text)
+        ):
+            cell = QTableWidgetItem(text)
+            if column == 0:
+                cell.setData(Qt.ItemDataRole.UserRole, row)
+            table.setItem(index, column, cell)
+
+    def _evidence_rows(self) -> list[EvidenceRow]:
+        table = self.exec_evidence_table
+        rows: list[EvidenceRow] = []
+        for index in range(table.rowCount()):
+            texts = []
+            for column in range(4):
+                item = table.item(index, column)
+                texts.append(item.text() if item is not None else "")
+            name_item = table.item(index, 0)
+            original = name_item.data(Qt.ItemDataRole.UserRole) if name_item else None
+            base = (
+                original
+                if isinstance(original, EvidenceRow)
+                else EvidenceRow(
+                    source_reference="", document_id="", document_version_id="", locator_text=""
+                )
+            )
+            rows.append(
+                replace(
+                    base,
+                    source_reference=texts[0],
+                    document_id=texts[1],
+                    document_version_id=texts[2],
+                    locator_text=texts[3],
+                )
+            )
+        return rows
+
+    def _remove_evidence_rows(self) -> None:
+        table = self.exec_evidence_table
         selected = sorted({index.row() for index in table.selectionModel().selectedRows()})
         for index in reversed(selected):
             table.removeRow(index)

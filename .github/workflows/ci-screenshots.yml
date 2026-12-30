@@ -1,0 +1,44 @@
+# UI brief evidence: focused shell screenshots at 1280x800, 1366x768 and 1920x1080.
+# Runs only on this working branch (push) and on demand. Artifacts are evidence, not a gate.
+name: CI Screenshots
+
+on:
+  push:
+    branches:
+      - arena/7d0bc413-prog-proc
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    name: UI screenshots (offscreen Qt, cp3.11)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      QT_QPA_PLATFORM: offscreen
+      QT_OPENGL: software
+    steps:
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install UI extras with the pinned constraints
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -c constraints/ui.txt -e ".[dev,ui]"
+      - name: Capture the focused shell at the three brief sizes
+        run: python tools/capture_ui_screenshots.py --out-dir screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ui-screenshots
+          path: screenshots/
+          if-no-files-found: warn

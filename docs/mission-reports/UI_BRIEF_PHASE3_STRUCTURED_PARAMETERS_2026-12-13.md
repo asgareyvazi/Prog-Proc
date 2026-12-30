@@ -43,13 +43,27 @@ Status: **PARTIAL / CI-PENDING**. This is one slice of the UI brief. It is not a
 - `CI` failed on `test_the_inventory_on_disk_matches_the_tree` (`tests/unit/test_exception_policy.py`): the generated `docs/exception_inventory.md` still had the old line numbers for `ui/authoring_pages.py`, because the new parameter code moved them. No handler was added or removed.
 - Fix: regenerated the inventory with the official `tools/exception_review.py --markdown`. Only 31 `authoring_pages.py` rows changed (line numbers). `--check` reports 184 broad handlers, every suppression documented. The exception-policy tests pass locally.
 
+## Second form: execution evidence (same pattern)
+
+- The execution page's **Evidence references** is a table (Source reference, Document ID, Version ID, Locator as `key=value; ...`), not a JSON text box.
+- Pure conversion: `src/drilling_intelligence/ui/structured_evidence.py`. Blank table rows are ignored. A row without any identifier is rejected with its row number. Unknown keys and an unchanged locator are carried through.
+- Tests: `tests/unit/test_structured_evidence.py` (8 cases, passed locally).
+- The domain validator (`_validate_execution_evidence`) still runs on save, so the rules are not weakened.
+- `docs/exception_inventory.md` was regenerated with the official tool (only `authoring_pages.py` line numbers changed).
+
+## Screenshot evidence (UI brief requirement)
+
+- `tools/capture_ui_screenshots.py` captures the focused shell at 1280×800, 1366×768 and 1920×1080. It writes PNGs and a `manifest.json` with the real size, the minimum size hint, a colour check and a SHA-256 for each file.
+- `.github/workflows/ci-screenshots.yml` runs it on push to this branch (and on demand) and uploads the `ui-screenshots` artifact. The workflow is evidence only, not a qualification gate.
+- Tests: `tests/unit/test_screenshot_plan.py` (sizes and workflow wiring).
+- Limit: this captures the shell only. Per-page screenshots, and a check that the layout fits without clipping, are not done yet.
+
 ## Not done (remaining UI brief work)
 
 - Phase 0.2 installer status unification: not started.
 - Phase 1 design system, responsive shell, QSettings, SmartTable: not started (no SmartTable or QSettings in the repo).
 - Phase 2 lazy pages, worker runner: not started.
-- Phase 3 remaining: `Evidence (JSON)` in the execution page (`exec_evidence_input`) is still JSON. The
-  export format choice (`json` in the export dialog) is a file format, not a UI input, and was kept.
+- Phase 3 remaining: display-only JSON is still used in the execution list tooltip and in the source-mapping text. The export format choice (`json` in the export dialog) is a file format, not a UI input, and was kept.
 - Phase 4 typed DTOs and pagination: not started.
 - Phase 5 operator profile, shortcuts, accessibility: not started.
 - Phase 6 page-by-page UX: not started.
