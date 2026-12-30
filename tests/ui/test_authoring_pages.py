@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from drilling_intelligence.ui.structured_parameters import ParameterRow
+
 pytestmark = pytest.mark.ui
 
 
@@ -212,8 +214,14 @@ def test_procedure_builder_steps_and_exact_program_link(qt_app, workspace) -> No
         page.step_role_input.setText("driller")
         page.step_equipment_input.setPlainText("radio, PPE")
         page.step_preconditions_input.setPlainText("permit signed")
-        page.step_parameters_input.setPlainText(
-            '[{"name": "WOB", "value": 25, "unit": "kN", "source_reference": "FIXTURE-SRC-UI"}]'
+        # Parameters are a table (no JSON text box in the step editor).
+        assert not hasattr(page, "step_parameters_input")
+        page._set_parameter_rows(
+            [
+                ParameterRow(
+                    name="WOB", value_text="25", unit="kN", source_reference="FIXTURE-SRC-UI"
+                )
+            ]
         )
         page.step_expected_input.setPlainText("acknowledged")
         page.step_acceptance_input.setPlainText("Acknowledged in log.")
@@ -1081,7 +1089,11 @@ def test_procedure_builder_generates_and_displays_exact_program_source_map(
         )
         page.step_list.setCurrentRow(0)
         assert page.step_instructions_input.toPlainText().startswith("AUTHOR INPUT REQUIRED")
-        assert "author_input_required:instructions" in page.step_parameters_input.toPlainText()
+        parameter_names = [
+            page.step_parameters_table.item(row, 0).text()
+            for row in range(page.step_parameters_table.rowCount())
+        ]
+        assert "author_input_required:instructions" in parameter_names
         with workspace.database.read_only() as session:
             procedure = EngineeringRepository(session).get_procedure(page._program_id)
             assert procedure.program_revision_id == program_id

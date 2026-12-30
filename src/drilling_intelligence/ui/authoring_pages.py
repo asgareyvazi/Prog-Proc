@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -25,6 +26,8 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
     QTabWidget,
     QTextEdit,
     QVBoxLayout,
@@ -50,6 +53,11 @@ from ..engineering.templates import (
     format_template_version_summary,
 )
 from .authoring_errors import describe_authoring_error
+from .structured_parameters import (
+    ParameterRow,
+    parameters_from_rows,
+    rows_from_parameters,
+)
 
 
 def _authoring_services(session: Any) -> tuple[Any, Any]:
@@ -958,11 +966,27 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         self.step_role_input = QLineEdit()
         self.step_equipment_input = QTextEdit()
         self.step_preconditions_input = QTextEdit()
-        self.step_parameters_input = QTextEdit()
-        self.step_parameters_input.setPlaceholderText(
-            'strict JSON array, e.g. [{"name":"WOB","value":25,"unit":"kN",'
-            '"source_reference":"SRC-1"}]'
+        self.step_parameters_table = QTableWidget(0, 4)
+        self.step_parameters_table.setHorizontalHeaderLabels(
+            ["Name", "Value", "Unit", "Source reference"]
         )
+        self.step_parameters_table.horizontalHeader().setStretchLastSection(True)
+        self.step_parameters_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.step_parameters_table.setToolTip(
+            "One row per parameter. Numbers are stored as numbers; unit is required."
+        )
+        parameter_box = QWidget()
+        parameter_layout = QVBoxLayout(parameter_box)
+        parameter_layout.setContentsMargins(0, 0, 0, 0)
+        parameter_layout.addWidget(self.step_parameters_table)
+        parameter_buttons = QHBoxLayout()
+        self.step_parameter_add_button = QPushButton("Add parameter")
+        self.step_parameter_add_button.clicked.connect(self._add_parameter_row)
+        self.step_parameter_remove_button = QPushButton("Remove selected")
+        self.step_parameter_remove_button.clicked.connect(self._remove_parameter_rows)
+        parameter_buttons.addWidget(self.step_parameter_add_button)
+        parameter_buttons.addWidget(self.step_parameter_remove_button)
+        parameter_layout.addLayout(parameter_buttons)
         self.step_expected_input = QTextEdit()
         self.step_acceptance_input = QTextEdit()
         self.step_evidence_input = QTextEdit()
@@ -978,7 +1002,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         editor_form.addRow("Responsible role", self.step_role_input)
         editor_form.addRow("Equipment", self.step_equipment_input)
         editor_form.addRow("Preconditions", self.step_preconditions_input)
-        editor_form.addRow("Parameters (JSON)", self.step_parameters_input)
+        editor_form.addRow("Parameters", parameter_box)
         editor_form.addRow("Expected result", self.step_expected_input)
         editor_form.addRow("Acceptance criteria", self.step_acceptance_input)
         editor_form.addRow("Evidence required", self.step_evidence_input)
@@ -1474,16 +1498,12 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         s = steps.get(step_id)
         if s is None:
             return
-        import json as _json
-
         self.step_title_input.setText(s.title)
         self.step_instructions_input.setPlainText(s.instructions or "")
         self.step_role_input.setText(s.responsible_role or "")
         self.step_equipment_input.setPlainText(s.equipment or "")
         self.step_preconditions_input.setPlainText(s.preconditions or "")
-        self.step_parameters_input.setPlainText(
-            _json.dumps(s.parameters, ensure_ascii=False) if s.parameters else ""
-        )
+        self._set_parameter_rows(rows_from_parameters(s.parameters or []))
         self.step_expected_input.setPlainText(s.expected_result or "")
         self.step_acceptance_input.setPlainText(s.acceptance_criteria or "")
         self.step_evidence_input.setPlainText(s.evidence_required or "")
@@ -1493,6 +1513,56 @@ class ProcedureBuilderPage(_AuthoringPageBase):
         state_index = self.step_state_combo.findText(s.completion_state)
         self.step_state_combo.setCurrentIndex(state_index if state_index >= 0 else 0)
         self.step_source_input.setText(s.source_reference or "")
+
+    def _set_parameter_rows(self, rows: list[ParameterRow]) -> None:
+        table = self.step_parameters_table
+        table.setRowCount(0)
+        for row in rows:
+            self._append_parameter_row(row)
+
+    def _append_parameter_row(self, row: ParameterRow | None = None) -> None:
+        row = row or ParameterRow(name="", value_text="", unit="", source_reference="")
+        table = self.step_parameters_table
+        index = table.rowCount()
+        table.insertRow(index)
+        for column, text in enumerate((row.name, row.value_text, row.unit, row.source_reference)):
+            cell = QTableWidgetItem(text)
+            if column == 0:
+                # Keep the original row (structured value, provenance) next to its name cell.
+                cell.setData(Qt.ItemDataRole.UserRole, row)
+            table.setItem(index, column, cell)
+
+    def _parameter_rows(self) -> list[ParameterRow]:
+        table = self.step_parameters_table
+        rows: list[ParameterRow] = []
+        for index in range(table.rowCount()):
+            texts = []
+            for column in range(4):
+                item = table.item(index, column)
+                texts.append(item.text() if item is not None else "")
+            name_item = table.item(index, 0)
+            original = name_item.data(Qt.ItemDataRole.UserRole) if name_item else None
+            base = (
+                original
+                if isinstance(original, ParameterRow)
+                else ParameterRow(name="", value_text="", unit="", source_reference="")
+            )
+            rows.append(
+                replace(
+                    base,
+                    name=texts[0],
+                    value_text=texts[1],
+                    unit=texts[2],
+                    source_reference=texts[3],
+                )
+            )
+        return rows
+
+    def _remove_parameter_rows(self) -> None:
+        table = self.step_parameters_table
+        selected = sorted({index.row() for index in table.selectionModel().selectedRows()})
+        for index in reversed(selected):
+            table.removeRow(index)
 
     def _add_step(self) -> None:
         if self._program_id is None:
@@ -1522,10 +1592,7 @@ class ProcedureBuilderPage(_AuthoringPageBase):
             with _workspace_session(self._workspace()) as session:
                 repo, service = self._services(session)
                 procedure = repo.get_procedure(self._program_id)
-                import json as _json
-
-                params_text = self.step_parameters_input.toPlainText().strip()
-                parameters = _json.loads(params_text) if params_text else []
+                parameters = parameters_from_rows(self._parameter_rows())
                 service.update_procedure_step(
                     procedure.id,
                     step_id,
