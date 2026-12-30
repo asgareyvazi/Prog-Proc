@@ -31,7 +31,7 @@ def test_demo_button_builds_and_opens_the_synthetic_workspace(
         qt_app.processEvents()
         assert not errors, errors
         assert window.controller.workspace is not None
-        assert "SYNTHETIC" in window.statusBar().currentMessage()
+        assert "SYNTHETIC" in window.status_label.text()
     finally:
         window.close()
         release_top_level_widgets(qt_app)
